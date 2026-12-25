@@ -495,11 +495,12 @@ end
 
 local function persist_device_info(device, info)
   if info.ip and info.ip ~= "" then device:set_field("ip", info.ip, { persist = true }) end
+  if info.relay_ip and info.relay_ip ~= "" then device:set_field("relay_ip", info.relay_ip, { persist = true }) end
   device:set_field("sku", info.sku or "Light", { persist = true })
 end
 
-local function create_virtual_device(driver, device_id, label, ip)
-  local info = { ip = ip, sku = "Light" }
+local function create_virtual_device(driver, device_id, label, ip, relay_ip)
+  local info = { ip = ip, sku = "Light", relay_ip = relay_ip }
   pending_device_info[device_id] = info
   local ok, result = pcall(function()
     return driver:try_create_device({
@@ -567,7 +568,7 @@ local function discovery_handler(driver)
         if valid_ipv4(entry.ip) then
           local dni = "govee-ip-" .. entry.ip:gsub("%.", "-")
           local label = "Govee " .. (entry.sku or entry.ip)
-          create_virtual_device(driver, dni, label, entry.ip)
+          create_virtual_device(driver, dni, label, entry.ip, relay_ip)
           created_any = true
         end
       end
