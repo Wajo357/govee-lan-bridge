@@ -13,6 +13,17 @@ local function clamp(value, minimum, maximum)
   return math.max(minimum, math.min(maximum, value))
 end
 
+local function valid_ipv4(address)
+  if type(address) ~= "string" then
+    return false
+  end
+  local first, second, third, fourth = address:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+  if not first or #first > 3 or #second > 3 or #third > 3 or #fourth > 3 then
+    return false
+  end
+  return tonumber(first) <= 255 and tonumber(second) <= 255 and tonumber(third) <= 255 and tonumber(fourth) <= 255
+end
+
 local function device_ip(device)
   local override = device.preferences and device.preferences.staticIpOverride
   if override and override ~= "" then
@@ -40,32 +51,31 @@ local function message_json(command, data)
 end
 
 local function exchange(ip, command, data, expect_response)
-  if not ip or ip == "" then
-    return nil
+  if not valid_ipv4(ip) then
+    return nil, false
   end
   local client = socket.udp()
   if not client then
-    return nil
+    return nil, false
   end
   client:settimeout(1.0)
-  local bound, bind_error = client:setsockname("0.0.0.0", 0)
+  local bound = client:setsockname("0.0.0.0", 0)
   if not bound then
-    print("Govee ephemeral UDP bind failed", tostring(bind_error))
     client:close()
-    return nil
+    return nil, false
   end
   local sent = client:sendto(message_json(command, data), ip, 4003)
   if not sent then
     client:close()
-    return nil
+    return nil, false
   end
   if expect_response then
     local response = client:receivefrom()
     client:close()
-    return response
+    return response, true
   end
   client:close()
-  return sent
+  return sent, true
 end
 
 local function set_connection_status(device, status)
@@ -139,18 +149,18 @@ local function poll_status(device)
     return
   end
   status_poll_busy = true
-  local ok, response = pcall(exchange, device_ip(device), "devStatus", {}, true)
+  local ok, response, sent = pcall(exchange, device_ip(device), "devStatus", {}, true)
   status_poll_busy = false
   if not ok then
     response = nil
+    sent = false
   end
+  set_connection_status(device, sent and "Online (UDP Ready)" or "Offline (Set IP in Settings)")
   local status = decode_message(response)
   if not status then
-    set_connection_status(device, "Offline")
     set_scene_state(device, device:get_field("last_scene") or "None")
     return
   end
-  set_connection_status(device, "Online")
   if status.onOff ~= nil then
     local on = status.onOff == true or status.onOff == 1 or status.onOff == "1" or status.onOff == "on" or status.onOff == "ON"
     device:emit_event(on and capabilities.switch.switch.on() or capabilities.switch.switch.off())
@@ -161,7 +171,8 @@ local function poll_status(device)
   end
   if type(status.color) == "table" then
     local hue, saturation = rgb_to_hsv_percent(status.color.r, status.color.g, status.color.b)
-    device:emit_event(capabilities.colorControl.color({ hue = hue, saturation = saturation }))
+    device:emit_event(capabilities.colorControl.hue({ value = hue }))
+    device:emit_event(capabilities.colorControl.saturation({ value = saturation }))
   end
   local kelvin = tonumber(status.colorTemInKelvin)
   if kelvin and kelvin > 0 then
@@ -172,7 +183,9 @@ local function poll_status(device)
 end
 
 local function send_command(device, command, data)
-  return exchange(device_ip(device), command, data, false) ~= nil
+  local _, sent = exchange(device_ip(device), command, data, false)
+  set_connection_status(device, sent and "Online (UDP Ready)" or "Offline (Set IP in Settings)")
+  return sent == true
 end
 
 local function command_switch(_, device, command)
@@ -399,7 +412,7 @@ local function device_init(driver, device)
   device:emit_event(capabilities.colorControl.color({ hue = 0, saturation = 0 }))
   device:emit_event(capabilities.colorTemperature.colorTemperature({ value = 2000, unit = "K" }))
   set_scene_state(device, device:get_field("last_scene") or "None")
-  set_connection_status(device, "Offline")
+  set_connection_status(device, "Offline (Set IP in Settings)")
   poll_status(device)
   create_extra_devices(driver)
   device.thread:call_on_schedule(30, function()

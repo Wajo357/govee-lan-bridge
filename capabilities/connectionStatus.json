@@ -5,10 +5,7 @@
       "schema": {
         "type": "object",
         "properties": {
-          "value": {
-            "type": "string",
-            "enum": ["Online", "Offline"]
-          }
+          "value": { "type": "string" }
         },
         "additionalProperties": false,
         "required": ["value"]
