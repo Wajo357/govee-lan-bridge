@@ -1,0 +1,5 @@
+name: Govee LAN Lights
+packageKey: govee-lan-lights
+permissions:
+  lan: {}
+  discovery: {}
