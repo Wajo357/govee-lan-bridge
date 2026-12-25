@@ -165,7 +165,12 @@ end
 
 local function find_relay_ip(driver, device)
   local override = trim(device and device.preferences and device.preferences.piRelayIp)
-  if valid_ipv4(override) then return override end
+  if valid_ipv4(override) then
+    if device then device:set_field("relay_ip", override, { persist = true }) end
+    return override
+  end
+  local saved = device and device:get_field("relay_ip")
+  if valid_ipv4(saved) then return saved end
   if driver then
     local ok, devs = pcall(function() return driver:get_devices() end)
     if ok and type(devs) == "table" then
@@ -587,7 +592,7 @@ local function device_init(driver, device)
   set_connection_status(device, valid_ipv4(device_ip(device)) and "Online (UDP Ready)" or "Offline (Set IP in Settings)")
   poll_status(device)
   create_extra_devices(driver)
-  device.thread:call_on_schedule(30, function() poll_status(device) end, "govee_status_poll")
+  device.thread:call_on_schedule(10, function() poll_status(device) end, "govee_status_poll")
 end
 
 local function device_info_changed(driver, device)
