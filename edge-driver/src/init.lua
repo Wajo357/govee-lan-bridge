@@ -163,6 +163,25 @@ local function emit_persisted_state(device)
   set_scene_state(device, device:get_field("last_scene") or "None")
 end
 
+local function discover_relay_ip()
+  local udp = socket.udp()
+  if not udp then return nil end
+  udp:settimeout(1.2)
+  if not udp:setsockname("0.0.0.0", 0) then
+    udp:close()
+    return nil
+  end
+  pcall(function() udp:setoption("broadcast", true) end)
+  udp:sendto("GOVEE_RELAY_DISCOVER", "255.255.255.255", 5057)
+  local found_ip = nil
+  local reply, src_ip = udp:receivefrom()
+  if reply and tostring(reply):find("GOVEE_RELAY_HERE", 1, true) and valid_ipv4(src_ip) then
+    found_ip = src_ip
+  end
+  udp:close()
+  return found_ip
+end
+
 local function find_relay_ip(driver, device)
   local override = trim(device and device.preferences and device.preferences.piRelayIp)
   if valid_ipv4(override) then
@@ -237,6 +256,10 @@ end
 
 local function poll_status(device)
   local relay_ip = find_relay_ip(device.driver, device)
+  if not relay_ip then
+    relay_ip = discover_relay_ip()
+    if relay_ip then device:set_field("relay_ip", relay_ip, { persist = true }) end
+  end
   local target_ip = device_ip(device)
   if relay_ip and valid_ipv4(target_ip) then
     local rdevs = fetch_relay_devices(relay_ip, false)
@@ -559,7 +582,7 @@ end
 
 local function discovery_handler(driver)
   local existing_devices = driver:get_devices()
-  local relay_ip = find_relay_ip(driver, nil)
+  local relay_ip = find_relay_ip(driver, nil) or discover_relay_ip()
   local created_any = false
   if relay_ip then
     local rdevs = fetch_relay_devices(relay_ip, true)

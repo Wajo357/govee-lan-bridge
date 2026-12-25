@@ -15,6 +15,18 @@ devices = {}
 lock = threading.Lock()
 
 
+def discovery_beacon():
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("0.0.0.0", 5057))
+    while True:
+        try:
+            raw, addr = sock.recvfrom(1024)
+            if b"GOVEE_RELAY_DISCOVER" in raw:
+                sock.sendto(b"GOVEE_RELAY_HERE", addr)
+        except Exception:
+            time.sleep(0.2)
+
 def udp_listener():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -91,6 +103,7 @@ class RelayHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    threading.Thread(target=discovery_beacon, daemon=True).start()
     threading.Thread(target=udp_listener, daemon=True).start()
     threading.Thread(target=poller_loop, daemon=True).start()
     trigger_scan_and_polls()
