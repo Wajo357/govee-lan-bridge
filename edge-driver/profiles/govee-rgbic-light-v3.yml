@@ -1,0 +1,63 @@
+name: govee-rgbic-light-v3
+components:
+  - id: main
+    label: Govee Light
+    capabilities:
+      - id: switch
+        version: 1
+      - id: switchLevel
+        version: 1
+      - id: colorControl
+        version: 1
+      - id: colorTemperature
+        version: 1
+      - id: yellowdrum27443.goveeScene
+        version: 1
+      - id: yellowdrum27443.goveeConnectionStatus
+        version: 1
+      - id: refresh
+        version: 1
+    categories:
+      - name: Light
+preferences:
+  - name: piRelayIp
+    title: Pi Relay IP (Optional Two-Way Sync)
+    description: Enter Raspberry Pi IP (e.g. 192.168.68.54) for auto-discovery & Govee app sync, or leave blank for hub-only
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ""
+  - name: staticIpOverride
+    title: Static Light IP Override (Optional)
+    description: Optional static IPv4 for this Govee light (e.g. 192.168.68.101)
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ""
+  - name: extraLightIps
+    title: Extra Govee Light IPs (Optional)
+    description: Comma-separated IPv4s if not using Pi Relay (e.g. 192.168.68.102,192.168.68.103)
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ""
+  - name: transitionSeconds
+    title: Brightness Fade Duration (Seconds)
+    description: Smooth fade duration when changing brightness (0 for instant, up to 10s)
+    required: false
+    preferenceType: integer
+    definition:
+      minimum: 0
+      maximum: 10
+      default: 0
+  - name: customSceneJson
+    title: Custom Scene JSON Payload (Optional)
+    description: Raw Govee ptReal or scene JSON payload used when Scene is set to custom
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ""

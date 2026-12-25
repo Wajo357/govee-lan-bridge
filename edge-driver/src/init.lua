@@ -3,6 +3,8 @@ local Driver = require "st.driver"
 local cosock = require "cosock"
 local socket = cosock.socket
 local json = require "st.json"
+local http = require "socket.http"
+local ltn12 = require "ltn12"
 
 local govee_scene_cap = capabilities["yellowdrum27443.goveeScene"]
 local connection_status_cap = capabilities["yellowdrum27443.goveeConnectionStatus"]
@@ -156,6 +158,67 @@ local function emit_persisted_state(device)
   set_scene_state(device, device:get_field("last_scene") or "None")
 end
 
+local function find_relay_ip(driver, device)
+  local override = device and device.preferences and device.preferences.piRelayIp
+  if valid_ipv4(override) then return override end
+  if driver then
+    local ok, devs = pcall(function() return driver:get_devices() end)
+    if ok and type(devs) == "table" then
+      for _, d in ipairs(devs) do
+        local rip = d.preferences and d.preferences.piRelayIp
+        if valid_ipv4(rip) then return rip end
+      end
+    end
+  end
+  return nil
+end
+
+local function fetch_relay_devices(relay_ip, do_scan)
+  if not valid_ipv4(relay_ip) then return nil end
+  local path = do_scan and "/api/scan" or "/api/devices"
+  local chunks = {}
+  local _, code = http.request({
+    url = "http://" .. relay_ip .. ":5056" .. path,
+    sink = ltn12.sink.table(chunks)
+  })
+  if tonumber(code) ~= 200 then return nil end
+  local ok, decoded = pcall(json.decode, table.concat(chunks))
+  if ok and type(decoded) == "table" and type(decoded.devices) == "table" then
+    return decoded.devices
+  end
+  return nil
+end
+
+local function apply_status_table(device, status)
+  if type(status) ~= "table" then return end
+  if status.onOff ~= nil then
+    local on = status.onOff == true or status.onOff == 1 or status.onOff == "1" or status.onOff == "on" or status.onOff == "ON"
+    device:set_field("last_switch", on, { persist = true })
+    device:emit_event(on and capabilities.switch.switch.on() or capabilities.switch.switch.off())
+  end
+  local brightness = tonumber(status.brightness)
+  if brightness then
+    local clamped = clamp(brightness, 1, 100)
+    device:set_field("last_level", clamped, { persist = true })
+    device:emit_event(capabilities.switchLevel.level({ value = clamped, unit = "%" }))
+  end
+  if type(status.color) == "table" then
+    local hue, saturation = rgb_to_hsv_percent(status.color.r, status.color.g, status.color.b)
+    if saturation > 0 then
+      device:set_field("last_color_hue", hue, { persist = true })
+      device:set_field("last_color_saturation", saturation, { persist = true })
+      device:emit_event(capabilities.colorControl.hue({ value = hue }))
+      device:emit_event(capabilities.colorControl.saturation({ value = saturation }))
+    end
+  end
+  local kelvin = tonumber(status.colorTemInKelvin)
+  if kelvin and kelvin > 0 then
+    local clamped_k = clamp(kelvin, 2000, 9000)
+    device:set_field("last_kelvin", clamped_k, { persist = true })
+    device:emit_event(capabilities.colorTemperature.colorTemperature({ value = clamped_k, unit = "K" }))
+  end
+end
+
 local function stop_effect(device)
   local token = (active_effects[device.id] or 0) + 1
   active_effects[device.id] = token
@@ -163,6 +226,21 @@ local function stop_effect(device)
 end
 
 local function poll_status(device)
+  local relay_ip = find_relay_ip(device.driver, device)
+  local target_ip = device_ip(device)
+  if relay_ip and valid_ipv4(target_ip) then
+    local rdevs = fetch_relay_devices(relay_ip, false)
+    if rdevs then
+      for _, entry in ipairs(rdevs) do
+        if entry.ip == target_ip and type(entry.state) == "table" then
+          set_connection_status(device, "Online (Pi Relay Sync)")
+          apply_status_table(device, entry.state)
+          set_scene_state(device, device:get_field("last_scene") or "None")
+          return
+        end
+      end
+    end
+  end
   if status_poll_busy then
     device.thread:call_with_delay(1, function()
       poll_status(device)
@@ -418,7 +496,7 @@ local function create_virtual_device(driver, device_id, label, ip)
       type = "LAN",
       device_network_id = device_id,
       label = label,
-      profile = "govee-rgbic-light-v2",
+      profile = "govee-rgbic-light-v3",
       manufacturer = "Govee",
       model = info.sku,
       vendor_provided_label = label
@@ -470,12 +548,29 @@ end
 
 local function discovery_handler(driver)
   local existing_devices = driver:get_devices()
-  create_virtual_device(driver, "govee-light-1", "Govee LAN Light 1", nil)
+  local relay_ip = find_relay_ip(driver, nil)
+  local created_any = false
+  if relay_ip then
+    local rdevs = fetch_relay_devices(relay_ip, true)
+    if rdevs then
+      for _, entry in ipairs(rdevs) do
+        if valid_ipv4(entry.ip) then
+          local dni = "govee-ip-" .. entry.ip:gsub("%.", "-")
+          local label = "Govee " .. (entry.sku or entry.ip)
+          create_virtual_device(driver, dni, label, entry.ip)
+          created_any = true
+        end
+      end
+    end
+  end
+  if not created_any and #existing_devices == 0 then
+    create_virtual_device(driver, "govee-light-1", "Govee LAN Light 1", nil)
+  end
   create_extra_devices(driver, existing_devices)
 end
 
 local function device_init(driver, device)
-  device:try_update_metadata({ profile = "govee-rgbic-light-v2" })
+  device:try_update_metadata({ profile = "govee-rgbic-light-v3" })
   local pending = pending_device_info[device.device_network_id]
   if pending then
     persist_device_info(device, pending)
