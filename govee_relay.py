@@ -81,6 +81,8 @@ def poller_loop():
         time.sleep(5)
 
 
+ThreadingHTTPServer.allow_reuse_address = True
+
 class RelayHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         return
@@ -89,6 +91,9 @@ class RelayHandler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/scan"):
             trigger_scan_and_polls()
             time.sleep(1.0)
+        elif self.path.startswith("/api/devices"):
+            trigger_scan_and_polls()
+            time.sleep(0.35)
         if self.path.startswith("/api/"):
             with lock:
                 body = json.dumps({"devices": list(devices.values())}).encode("utf-8")
