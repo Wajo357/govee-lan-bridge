@@ -177,16 +177,23 @@ local function emit_persisted_state(device)
   set_scene_state(device, device:get_field("last_scene") or "None")
 end
 
-local function discover_relay_ip()
+local function discover_relay_ip(hint_ip)
   local udp = socket.udp()
   if not udp then return nil end
-  udp:settimeout(1.2)
+  udp:settimeout(1.0)
   if not udp:setsockname("0.0.0.0", 0) then
     udp:close()
     return nil
   end
+  pcall(function() udp:setoption("broadcast", 1) end)
   pcall(function() udp:setoption("broadcast", true) end)
   udp:sendto("GOVEE_RELAY_DISCOVER", "255.255.255.255", 5057)
+  if valid_ipv4(hint_ip) then
+    local prefix = hint_ip:match("^(%d+%.%d+%.%d+)%.%d+$")
+    if prefix then
+      udp:sendto("GOVEE_RELAY_DISCOVER", prefix .. ".255", 5057)
+    end
+  end
   local found_ip = nil
   local reply, src_ip = udp:receivefrom()
   if reply and tostring(reply):find("GOVEE_RELAY_HERE", 1, true) and valid_ipv4(src_ip) then
@@ -271,7 +278,7 @@ end
 local function poll_status(device)
   local relay_ip = find_relay_ip(nil, device)
   if not relay_ip then
-    relay_ip = discover_relay_ip()
+    relay_ip = discover_relay_ip(device_ip(device))
     if relay_ip then device:set_field("relay_ip", relay_ip, { persist = true }) end
   end
   local target_ip = device_ip(device)
