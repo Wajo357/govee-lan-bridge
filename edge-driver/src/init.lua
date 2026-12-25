@@ -7,6 +7,8 @@ local json = require "st.json"
 local govee_scene_cap = capabilities["yellowdrum27443.goveeScene"]
 local connection_status_cap = capabilities["yellowdrum27443.connectionStatus"]
 local pending_devices = {}
+local discovery_active = false
+local status_poll_busy = false
 
 local function clamp(value, minimum, maximum)
   return math.max(minimum, math.min(maximum, value))
@@ -47,6 +49,13 @@ local function exchange(ip, command, data, expect_response)
     return nil
   end
   client:settimeout(1.0)
+  if expect_response then
+    local bound = client:setsockname("*", 4002)
+    if not bound then
+      client:close()
+      return nil
+    end
+  end
   local sent = client:sendto(message_json(command, data), ip, 4003)
   if not sent then
     client:close()
@@ -125,7 +134,18 @@ local function hsv_to_rgb(hue, saturation)
 end
 
 local function poll_status(device)
-  local response = exchange(device_ip(device), "devStatus", {}, true)
+  if discovery_active or status_poll_busy then
+    device.thread:call_with_delay(1, function()
+      poll_status(device)
+    end, "govee_status_retry")
+    return
+  end
+  status_poll_busy = true
+  local ok, response = pcall(exchange, device_ip(device), "devStatus", {}, true)
+  status_poll_busy = false
+  if not ok then
+    response = nil
+  end
   local status = decode_message(response)
   if not status then
     set_connection_status(device, "Offline")
@@ -299,6 +319,7 @@ local function discovery_handler(driver, _, should_continue)
     listener:close()
     return
   end
+  discovery_active = true
   listener:settimeout(1.0)
   listener:sendto(message_json("scan", { account_topic = "reserve" }), "239.255.255.250", 4001)
   if type(should_continue) == "function" then
@@ -313,6 +334,7 @@ local function discovery_handler(driver, _, should_continue)
     end
   end
   listener:close()
+  discovery_active = false
 end
 
 local function device_init(_, device)

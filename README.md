@@ -22,7 +22,7 @@ The `main` component exposes standard SmartThings `switch`, `switchLevel` (brigh
 
 The **Set Govee Scene / Effect** Routine action offers scene codes 1-10 and **Custom payload**. To use the custom choice, set **Custom Scene Payload JSON** in device preferences to a Govee LAN packet such as `{"msg":{"cmd":"ptReal","data":{"command":"scene","value":1}}}` or a `scene` command packet. The `setScene` capability command can also receive a `rawJson` argument. These raw payload options support model-specific Curtain Light and RGBIC effects.
 
-Connection Status is `Online` when a `devStatus` request to UDP port 4003 receives a valid response, otherwise `Offline`. Status is polled on initialization, refresh, after commands, and every 30 seconds.
+The driver sends `devStatus` to the light on UDP port 4003 and listens for replies on local UDP port 4002. Connection Status is `Online` when a valid response arrives, otherwise `Offline`. Status is polled on initialization, refresh, after commands, and every 30 seconds.
 
 ## Sample SmartThings Routine Ideas
 
