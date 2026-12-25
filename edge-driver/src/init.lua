@@ -37,7 +37,20 @@ local function device_ip(device)
   if override and override ~= "" then
     return override
   end
-  return device:get_field("ip")
+  local stored = device:get_field("ip")
+  if valid_ipv4(stored) then
+    return stored
+  end
+  local dni = tostring(device.device_network_id or "")
+  local a, b, c, d = dni:match("^govee%-ip%-(%d+)%-(%d+)%-(%d+)%-(%d+)$")
+  if a and b and c and d then
+    local extracted = a .. "." .. b .. "." .. c .. "." .. d
+    if valid_ipv4(extracted) then
+      device:set_field("ip", extracted, { persist = true })
+      return extracted
+    end
+  end
+  return nil
 end
 
 local function decode_message(payload)
