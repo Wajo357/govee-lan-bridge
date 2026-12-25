@@ -8,6 +8,7 @@ local govee_scene_cap = capabilities["yellowdrum27443.goveeScene"]
 local connection_status_cap = capabilities["yellowdrum27443.goveeConnectionStatus"]
 local pending_device_info = {}
 local status_poll_busy = false
+local active_effects = {}
 
 local function clamp(value, minimum, maximum)
   return math.max(minimum, math.min(maximum, value))
@@ -58,7 +59,7 @@ local function exchange(ip, command, data, expect_response)
   if not client then
     return nil, false
   end
-  client:settimeout(1.0)
+  client:settimeout(0.5)
   local bound = client:setsockname("0.0.0.0", 0)
   if not bound then
     client:close()
@@ -141,6 +142,26 @@ local function hsv_to_rgb(hue, saturation)
     math.floor((blue + offset) * 255 + 0.5)
 end
 
+local function emit_persisted_state(device)
+  local is_on = device:get_field("last_switch")
+  device:emit_event(is_on and capabilities.switch.switch.on() or capabilities.switch.switch.off())
+  local level = tonumber(device:get_field("last_level")) or 100
+  device:emit_event(capabilities.switchLevel.level({ value = clamp(level, 1, 100), unit = "%" }))
+  local hue = tonumber(device:get_field("last_color_hue")) or 0
+  local sat = tonumber(device:get_field("last_color_saturation")) or 0
+  device:emit_event(capabilities.colorControl.hue({ value = clamp(hue, 0, 100) }))
+  device:emit_event(capabilities.colorControl.saturation({ value = clamp(sat, 0, 100) }))
+  local kelvin = tonumber(device:get_field("last_kelvin")) or 2700
+  device:emit_event(capabilities.colorTemperature.colorTemperature({ value = clamp(kelvin, 2000, 9000), unit = "K" }))
+  set_scene_state(device, device:get_field("last_scene") or "None")
+end
+
+local function stop_effect(device)
+  local token = (active_effects[device.id] or 0) + 1
+  active_effects[device.id] = token
+  return token
+end
+
 local function poll_status(device)
   if status_poll_busy then
     device.thread:call_with_delay(1, function()
@@ -163,20 +184,27 @@ local function poll_status(device)
   end
   if status.onOff ~= nil then
     local on = status.onOff == true or status.onOff == 1 or status.onOff == "1" or status.onOff == "on" or status.onOff == "ON"
+    device:set_field("last_switch", on, { persist = true })
     device:emit_event(on and capabilities.switch.switch.on() or capabilities.switch.switch.off())
   end
   local brightness = tonumber(status.brightness)
   if brightness then
-    device:emit_event(capabilities.switchLevel.level({ value = clamp(brightness, 1, 100), unit = "%" }))
+    local clamped = clamp(brightness, 1, 100)
+    device:set_field("last_level", clamped, { persist = true })
+    device:emit_event(capabilities.switchLevel.level({ value = clamped, unit = "%" }))
   end
   if type(status.color) == "table" then
     local hue, saturation = rgb_to_hsv_percent(status.color.r, status.color.g, status.color.b)
+    device:set_field("last_color_hue", hue, { persist = true })
+    device:set_field("last_color_saturation", saturation, { persist = true })
     device:emit_event(capabilities.colorControl.hue({ value = hue }))
     device:emit_event(capabilities.colorControl.saturation({ value = saturation }))
   end
   local kelvin = tonumber(status.colorTemInKelvin)
   if kelvin and kelvin > 0 then
-    device:emit_event(capabilities.colorTemperature.colorTemperature({ value = clamp(kelvin, 2000, 9000), unit = "K" }))
+    local clamped_k = clamp(kelvin, 2000, 9000)
+    device:set_field("last_kelvin", clamped_k, { persist = true })
+    device:emit_event(capabilities.colorTemperature.colorTemperature({ value = clamped_k, unit = "K" }))
   end
   local scene = status.scene or status.mode
   set_scene_state(device, scene or device:get_field("last_scene") or "None")
@@ -188,22 +216,105 @@ local function send_command(device, command, data)
   return sent == true
 end
 
+local function restore_after_effect(device)
+  local was_on = device:get_field("last_switch")
+  local level = tonumber(device:get_field("last_level")) or 100
+  local hue = tonumber(device:get_field("last_color_hue"))
+  local sat = tonumber(device:get_field("last_color_saturation"))
+  local kelvin = tonumber(device:get_field("last_kelvin"))
+  if hue and sat and sat > 0 then
+    local r, g, b = hsv_to_rgb(hue, sat)
+    send_command(device, "colorwc", { color = { r = r, g = g, b = b }, colorTemInKelvin = 0 })
+  elseif kelvin and kelvin > 0 then
+    send_command(device, "colorwc", { color = { r = 0, g = 0, b = 0 }, colorTemInKelvin = kelvin })
+  end
+  send_command(device, "brightness", { value = clamp(level, 1, 100) })
+  if was_on == false then
+    send_command(device, "turn", { value = 0 })
+  end
+  set_scene_state(device, "None")
+end
+
+local function run_builtin_effect(device, mode)
+  local token = stop_effect(device)
+  if mode == "stop" or mode == "none" then
+    restore_after_effect(device)
+    return
+  end
+  set_scene_state(device, mode)
+  cosock.spawn(function()
+    send_command(device, "turn", { value = 1 })
+    send_command(device, "brightness", { value = 100 })
+    if mode == "flash_green" then
+      for _ = 1, 5 do
+        if active_effects[device.id] ~= token then return end
+        send_command(device, "colorwc", { color = { r = 0, g = 255, b = 0 }, colorTemInKelvin = 0 })
+        socket.sleep(0.6)
+        if active_effects[device.id] ~= token then return end
+        send_command(device, "brightness", { value = 10 })
+        socket.sleep(0.5)
+        send_command(device, "brightness", { value = 100 })
+      end
+      if active_effects[device.id] == token then restore_after_effect(device) end
+    elseif mode == "flash_red_blue" then
+      for _ = 1, 8 do
+        if active_effects[device.id] ~= token then return end
+        send_command(device, "colorwc", { color = { r = 255, g = 0, b = 0 }, colorTemInKelvin = 0 })
+        socket.sleep(0.5)
+        if active_effects[device.id] ~= token then return end
+        send_command(device, "colorwc", { color = { r = 0, g = 80, b = 255 }, colorTemInKelvin = 0 })
+        socket.sleep(0.5)
+      end
+      if active_effects[device.id] == token then restore_after_effect(device) end
+    elseif mode == "color_cycle" then
+      local hue = 0
+      while active_effects[device.id] == token do
+        local r, g, b = hsv_to_rgb(hue, 100)
+        send_command(device, "colorwc", { color = { r = r, g = g, b = b }, colorTemInKelvin = 0 })
+        hue = (hue + 5) % 100
+        socket.sleep(0.8)
+      end
+    end
+  end)
+end
+
 local function command_switch(_, device, command)
-  local value = command.command == "on" and 1 or 0
+  stop_effect(device)
+  local is_on = command.command == "on"
+  local value = is_on and 1 or 0
   if send_command(device, "turn", { value = value }) then
-    device:emit_event(value == 1 and capabilities.switch.switch.on() or capabilities.switch.switch.off())
+    device:set_field("last_switch", is_on, { persist = true })
+    device:emit_event(is_on and capabilities.switch.switch.on() or capabilities.switch.switch.off())
   end
 end
 
 local function command_level(_, device, command)
+  stop_effect(device)
   local args = command.args or {}
-  local level = clamp(tonumber(args.level or args[1]) or 1, 1, 100)
-  if send_command(device, "brightness", { value = level }) then
-    device:emit_event(capabilities.switchLevel.level({ value = level, unit = "%" }))
+  local target = clamp(tonumber(args.level or args[1]) or 1, 1, 100)
+  local fade = clamp(tonumber(device.preferences and device.preferences.transitionSeconds) or 0, 0, 10)
+  local current = tonumber(device:get_field("last_level")) or target
+  if fade > 0 and current ~= target then
+    local steps = math.min(10, fade * 2)
+    cosock.spawn(function()
+      for i = 1, steps do
+        local step_val = math.floor(current + ((target - current) * (i / steps)) + 0.5)
+        send_command(device, "brightness", { value = clamp(step_val, 1, 100) })
+        socket.sleep(fade / steps)
+      end
+    end)
+    device:set_field("last_level", target, { persist = true })
+    device:emit_event(capabilities.switchLevel.level({ value = target, unit = "%" }))
+    return
+  end
+  if send_command(device, "brightness", { value = target }) then
+    device:set_field("last_level", target, { persist = true })
+    device:emit_event(capabilities.switchLevel.level({ value = target, unit = "%" }))
   end
 end
 
 local function send_color(device, hue, saturation)
+  stop_effect(device)
   hue = clamp(tonumber(hue) or 0, 0, 100)
   saturation = clamp(tonumber(saturation) or 100, 0, 100)
   local red, green, blue = hsv_to_rgb(hue, saturation)
@@ -211,8 +322,9 @@ local function send_color(device, hue, saturation)
     color = { r = red, g = green, b = blue },
     colorTemInKelvin = 0
   }) then
-    device:set_field("last_color_hue", hue)
-    device:set_field("last_color_saturation", saturation)
+    device:set_field("last_color_hue", hue, { persist = true })
+    device:set_field("last_color_saturation", saturation, { persist = true })
+    device:set_field("last_kelvin", 0, { persist = true })
     device:emit_event(capabilities.colorControl.hue({ value = hue }))
     device:emit_event(capabilities.colorControl.saturation({ value = saturation }))
   end
@@ -221,88 +333,72 @@ end
 local function command_color(_, device, command)
   local args = command.args or {}
   local color = args.color or args[1] or args
-  local hue = color.hue
-  local saturation = color.saturation
-  if hue == nil then
-    hue = device:get_field("last_color_hue") or 0
-  end
-  if saturation == nil then
-    saturation = device:get_field("last_color_saturation") or 100
-  end
+  local hue = color.hue or device:get_field("last_color_hue") or 0
+  local saturation = color.saturation or device:get_field("last_color_saturation") or 100
   send_color(device, hue, saturation)
 end
 
 local function command_hue(_, device, command)
   local args = command.args or {}
-  local hue = args.hue or args[1]
-  local saturation = device:get_field("last_color_saturation") or 100
-  send_color(device, hue, saturation)
+  send_color(device, args.hue or args[1], device:get_field("last_color_saturation") or 100)
 end
 
 local function command_saturation(_, device, command)
   local args = command.args or {}
-  local saturation = args.saturation or args[1]
-  local hue = device:get_field("last_color_hue") or 0
-  send_color(device, hue, saturation)
+  send_color(device, device:get_field("last_color_hue") or 0, args.saturation or args[1])
 end
 
 local function command_color_temperature(_, device, command)
+  stop_effect(device)
   local args = command.args or {}
-  local temperature = tonumber(args.temperature or args[1]) or 2000
-  temperature = clamp(math.floor(temperature + 0.5), 2000, 9000)
-  if send_command(device, "colorwc", {
-    color = { r = 0, g = 0, b = 0 },
-    colorTemInKelvin = temperature
-  }) then
+  local temperature = clamp(math.floor((tonumber(args.temperature or args[1]) or 2000) + 0.5), 2000, 9000)
+  if send_command(device, "colorwc", { color = { r = 0, g = 0, b = 0 }, colorTemInKelvin = temperature }) then
+    device:set_field("last_kelvin", temperature, { persist = true })
+    device:set_field("last_color_saturation", 0, { persist = true })
     device:emit_event(capabilities.colorTemperature.colorTemperature({ value = temperature, unit = "K" }))
   end
 end
 
 local function custom_scene_payload(raw_json)
   local ok, decoded = pcall(json.decode, raw_json)
-  if not ok or type(decoded) ~= "table" then
-    return nil, nil
-  end
+  if not ok or type(decoded) ~= "table" then return nil, nil end
   local message = type(decoded.msg) == "table" and decoded.msg or decoded
-  local command = message.cmd
-  local data = message.data
+  local command, data = message.cmd, message.data
   if not command and decoded.ptReal ~= nil then
     command, data = "ptReal", decoded.ptReal
   elseif not command and decoded.scene ~= nil then
     command, data = "scene", decoded.scene
   end
-  if (command ~= "ptReal" and command ~= "scene") or type(data) ~= "table" then
-    return nil, nil
-  end
+  if (command ~= "ptReal" and command ~= "scene") or type(data) ~= "table" then return nil, nil end
   return command, data
 end
 
 local function command_scene(_, device, command)
   local args = command.args or {}
   local scene = args.scene or args[1]
-  if scene == nil then
+  if scene == nil then return end
+  scene = tostring(scene)
+  local lower = scene:lower()
+  if lower == "flash_green" or lower == "flash_red_blue" or lower == "color_cycle" or lower == "stop" or lower == "none" then
+    run_builtin_effect(device, lower)
     return
   end
-  scene = tostring(scene)
+  stop_effect(device)
   local raw_json = args.rawJson
-  if (not raw_json or raw_json == "") and scene == "custom" then
+  if (not raw_json or raw_json == "") and lower == "custom" then
     raw_json = device.preferences and device.preferences.customSceneJson
   end
-  local sent = false
-  local scene_label = scene
+  local sent, scene_label = false, scene
   if raw_json and raw_json ~= "" then
     local raw_command, raw_data = custom_scene_payload(raw_json)
     if raw_command then
       sent = send_command(device, raw_command, raw_data)
       scene_label = "Custom " .. raw_command
     end
-  elseif scene ~= "custom" then
-    local scene_value = tonumber(scene) or scene
-    sent = send_command(device, "scene", { value = scene_value })
+  elseif lower ~= "custom" then
+    sent = send_command(device, "scene", { value = tonumber(scene) or scene })
   end
-  if sent then
-    set_scene_state(device, scene_label)
-  end
+  if sent then set_scene_state(device, scene_label) end
 end
 
 local function command_refresh(_, device)
@@ -310,9 +406,7 @@ local function command_refresh(_, device)
 end
 
 local function persist_device_info(device, info)
-  if info.ip and info.ip ~= "" then
-    device:set_field("ip", info.ip, { persist = true })
-  end
+  if info.ip and info.ip ~= "" then device:set_field("ip", info.ip, { persist = true }) end
   device:set_field("sku", info.sku or "Light", { persist = true })
 end
 
@@ -335,9 +429,7 @@ local function create_virtual_device(driver, device_id, label, ip)
     pending_device_info[device_id] = nil
     return nil
   end
-  local found, device = pcall(function()
-    return driver:get_device_by_id(device_id)
-  end)
+  local found, device = pcall(function() return driver:get_device_by_id(device_id) end)
   if found and device then
     persist_device_info(device, info)
     pending_device_info[device_id] = nil
@@ -350,49 +442,33 @@ local function parse_extra_ips(value)
   local ips = {}
   for entry in tostring(value or ""):gmatch("[^,]+") do
     local ip = entry:match("^%s*(.-)%s*$")
-    if ip ~= "" then
-      ips[#ips + 1] = ip
-    end
+    if valid_ipv4(ip) then ips[#ips + 1] = ip end
   end
   return ips
 end
 
 local function create_extra_devices(driver, devices)
   if type(devices) ~= "table" then
-    local ok, current_devices = pcall(function()
-      return driver:get_devices()
-    end)
+    local ok, current_devices = pcall(function() return driver:get_devices() end)
     devices = ok and current_devices or {}
   end
   local seen = {}
-  local ips = {}
   for _, device in ipairs(devices) do
-    local override = device.preferences and device.preferences.staticIpOverride
-    if override and override ~= "" then
-      seen[override] = true
-    end
+    local ip = device_ip(device)
+    if valid_ipv4(ip) then seen[ip] = true end
+  end
+  for _, device in ipairs(devices) do
     local configured = device.preferences and device.preferences.extraLightIps
     for _, ip in ipairs(parse_extra_ips(configured)) do
       if not seen[ip] then
         seen[ip] = true
-        ips[#ips + 1] = ip
+        create_virtual_device(driver, "govee-ip-" .. ip:gsub("%.", "-"), "Govee Light (" .. ip .. ")", ip)
       end
     end
-  end
-  table.sort(ips)
-  for index, ip in ipairs(ips) do
-    local device_number = index + 1
-    create_virtual_device(
-      driver,
-      "govee-light-" .. tostring(device_number),
-      "Govee LAN Light " .. tostring(device_number),
-      ip
-    )
   end
 end
 
 local function discovery_handler(driver)
-  print("Govee scan requested; creating virtual devices")
   local existing_devices = driver:get_devices()
   create_virtual_device(driver, "govee-light-1", "Govee LAN Light 1", nil)
   create_extra_devices(driver, existing_devices)
@@ -407,18 +483,11 @@ local function device_init(driver, device)
   elseif not device:get_field("sku") then
     device:set_field("sku", "Light", { persist = true })
   end
-  device:emit_event(capabilities.switch.switch.off())
-  device:emit_event(capabilities.switchLevel.level({ value = 1, unit = "%" }))
-  device:emit_event(capabilities.colorControl.hue({ value = 0 }))
-  device:emit_event(capabilities.colorControl.saturation({ value = 0 }))
-  device:emit_event(capabilities.colorTemperature.colorTemperature({ value = 2000, unit = "K" }))
-  set_scene_state(device, device:get_field("last_scene") or "None")
-  set_connection_status(device, "Offline (Set IP in Settings)")
+  emit_persisted_state(device)
+  set_connection_status(device, valid_ipv4(device_ip(device)) and "Online (UDP Ready)" or "Offline (Set IP in Settings)")
   poll_status(device)
   create_extra_devices(driver)
-  device.thread:call_on_schedule(30, function()
-    poll_status(device)
-  end, "govee_status_poll")
+  device.thread:call_on_schedule(30, function() poll_status(device) end, "govee_status_poll")
 end
 
 local function device_info_changed(driver, device)
