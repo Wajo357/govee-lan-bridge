@@ -28,6 +28,14 @@ preferences:
     definition:
       stringType: text
       default: ""
+  - name: extraLightIps
+    title: Extra Light IPs (Optional)
+    description: Comma-separated IP addresses for additional Govee lights to create as separate devices.
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ""
   - name: customSceneJson
     title: Custom Scene Payload JSON (Optional)
     description: Full Govee LAN packet or ptReal/scene data object used by the Custom scene command.

@@ -25,12 +25,13 @@ smartthings edge:drivers:install 444f863c-959c-4bef-8ed3-e3dcb67e29cf --channel 
 
 ## Recovery Notes
 
-- Enable LAN Control in the Govee Home app for every supported light.
-- Keep the light and hub on the same LAN. Allow UDP multicast to `239.255.255.250:4001`; the driver receives discovery and status replies on local UDP port `4002` and sends commands/status requests to device UDP port `4003`.
-- If multicast stops finding a device, set **Static Light IP Override** in its preferences.
+- Enable LAN Control in the Govee Home app for every supported light; no Raspberry Pi helper service is required.
+- Keep the light and hub on the same LAN and reserve each light's DHCP address. Scan creates `Govee LAN Light 1` on the hub without multicast. Set its IP under **Static Light IP Override** in SmartThings device Settings.
+- For additional lights, put comma-separated addresses in **Extra Light IPs** on any existing Govee device; the driver creates `govee-light-2`, `govee-light-3`, and so on.
+- Commands and status requests go to device UDP port `4003` using an ephemeral hub port. Tested H70B1 firmware sends `devStatus` replies only to fixed port `4002`, which SmartThings Edge forbids binding; its Connection Status may stay Offline and external status changes may not sync. Commands still update the app optimistically.
 - Existing devices move to `govee-rgbic-light-v2` during initialization; do not delete them just to update their profile.
 - For model-specific Curtain Light and RGBIC effects, set **Custom Scene Payload JSON** or pass `rawJson` to `setScene`. Accepted raw command names are `scene` and `ptReal`.
-- Connection Status goes Offline if the status packet is not answered; verify light power, LAN Control, IP override, and firewall rules.
+- If commands do not reach a light, verify its IP override, DHCP reservation, LAN Control, and local UDP access.
 
 ## GitHub
 

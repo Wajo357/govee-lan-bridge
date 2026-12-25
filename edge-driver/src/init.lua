@@ -6,8 +6,7 @@ local json = require "st.json"
 
 local govee_scene_cap = capabilities["yellowdrum27443.goveeScene"]
 local connection_status_cap = capabilities["yellowdrum27443.connectionStatus"]
-local pending_devices = {}
-local discovery_active = false
+local pending_device_info = {}
 local status_poll_busy = false
 
 local function clamp(value, minimum, maximum)
@@ -49,12 +48,11 @@ local function exchange(ip, command, data, expect_response)
     return nil
   end
   client:settimeout(1.0)
-  if expect_response then
-    local bound = client:setsockname("*", 4002)
-    if not bound then
-      client:close()
-      return nil
-    end
+  local bound, bind_error = client:setsockname("0.0.0.0", 0)
+  if not bound then
+    print("Govee ephemeral UDP bind failed", tostring(bind_error))
+    client:close()
+    return nil
   end
   local sent = client:sendto(message_json(command, data), ip, 4003)
   if not sent then
@@ -62,7 +60,7 @@ local function exchange(ip, command, data, expect_response)
     return nil
   end
   if expect_response then
-    local response = client:receive()
+    local response = client:receivefrom()
     client:close()
     return response
   end
@@ -134,7 +132,7 @@ local function hsv_to_rgb(hue, saturation)
 end
 
 local function poll_status(device)
-  if discovery_active or status_poll_busy then
+  if status_poll_busy then
     device.thread:call_with_delay(1, function()
       poll_status(device)
     end, "govee_status_retry")
@@ -180,7 +178,7 @@ end
 local function command_switch(_, device, command)
   local value = command.command == "on" and 1 or 0
   if send_command(device, "turn", { value = value }) then
-    poll_status(device)
+    device:emit_event(value == 1 and capabilities.switch.switch.on() or capabilities.switch.switch.off())
   end
 end
 
@@ -188,7 +186,7 @@ local function command_level(_, device, command)
   local args = command.args or {}
   local level = clamp(tonumber(args.level or args[1]) or 1, 1, 100)
   if send_command(device, "brightness", { value = level }) then
-    poll_status(device)
+    device:emit_event(capabilities.switchLevel.level({ value = level, unit = "%" }))
   end
 end
 
@@ -201,7 +199,7 @@ local function command_color(_, device, command)
     color = { r = red, g = green, b = blue },
     colorTemInKelvin = 0
   }) then
-    poll_status(device)
+    device:emit_event(capabilities.colorControl.color({ hue = hue, saturation = saturation }))
   end
 end
 
@@ -213,7 +211,7 @@ local function command_color_temperature(_, device, command)
     color = { r = 0, g = 0, b = 0 },
     colorTemInKelvin = temperature
   }) then
-    poll_status(device)
+    device:emit_event(capabilities.colorTemperature.colorTemperature({ value = temperature, unit = "K" }))
   end
 end
 
@@ -261,7 +259,6 @@ local function command_scene(_, device, command)
   end
   if sent then
     set_scene_state(device, scene_label)
-    poll_status(device)
   end
 end
 
@@ -269,116 +266,125 @@ local function command_refresh(_, device)
   poll_status(device)
 end
 
-local function persist_discovery(device, info)
-  device:set_field("ip", info.ip, { persist = true })
-  device:set_field("sku", info.sku, { persist = true })
+local function persist_device_info(device, info)
+  if info.ip and info.ip ~= "" then
+    device:set_field("ip", info.ip, { persist = true })
+  end
+  device:set_field("sku", info.sku or "Light", { persist = true })
 end
 
-local function discovered_device(driver, data)
-  if type(data) ~= "table" or not data.ip or not data.device then
-    return
-  end
-  local device_id = tostring(data.device)
-  local info = {
-    ip = tostring(data.ip),
-    sku = data.sku and tostring(data.sku) or "Light"
-  }
-  pending_devices[device_id] = info
-  local created, create_result = pcall(function()
+local function create_virtual_device(driver, device_id, label, ip)
+  local info = { ip = ip, sku = "Light" }
+  pending_device_info[device_id] = info
+  local ok, result = pcall(function()
     return driver:try_create_device({
       type = "LAN",
       device_network_id = device_id,
-      label = "Govee " .. info.sku,
+      label = label,
       profile = "govee-rgbic-light-v2",
       manufacturer = "Govee",
       model = info.sku,
-      vendor_provided_label = "Govee " .. info.sku
+      vendor_provided_label = label
     })
   end)
-  if not created then
-    print("Govee try_create_device failed", device_id, tostring(create_result))
-    pending_devices[device_id] = nil
-    return
+  if not ok then
+    print("Govee device creation failed", device_id, tostring(result))
+    pending_device_info[device_id] = nil
+    return nil
   end
-  print("Govee try_create_device returned", device_id, tostring(create_result))
   local found, device = pcall(function()
     return driver:get_device_by_id(device_id)
   end)
   if found and device then
-    persist_discovery(device, info)
-    pending_devices[device_id] = nil
-    print("Govee device ready", device_id, info.ip, info.sku)
-  else
-    print("Govee device lookup after create failed", device_id, tostring(device))
+    persist_device_info(device, info)
+    pending_device_info[device_id] = nil
+    return device
   end
+  return nil
 end
 
-local function discovery_handler(driver, _, should_continue)
-  print("Govee discovery started")
-  local listener = socket.udp()
-  if not listener then
-    print("Govee discovery socket creation failed")
-    return
+local function parse_extra_ips(value)
+  local ips = {}
+  for entry in tostring(value or ""):gmatch("[^,]+") do
+    local ip = entry:match("^%s*(.-)%s*$")
+    if ip ~= "" then
+      ips[#ips + 1] = ip
+    end
   end
-  local reuse_ok, reuse_error = listener:setoption("reuseaddr", true)
-  print("Govee discovery reuseaddr", tostring(reuse_ok), tostring(reuse_error))
-  local bound, bind_error = listener:setsockname("*", 4002)
-  if not bound then
-    print("Govee discovery bind to UDP 4002 failed", tostring(bind_error))
-    listener:close()
-    return
+  return ips
+end
+
+local function create_extra_devices(driver, devices)
+  if type(devices) ~= "table" then
+    local ok, current_devices = pcall(function()
+      return driver:get_devices()
+    end)
+    devices = ok and current_devices or {}
   end
-  discovery_active = true
-  listener:settimeout(1.0)
-  local sent, send_error = listener:sendto(message_json("scan", { account_topic = "reserve" }), "239.255.255.250", 4001)
-  print("Govee scan send result", tostring(sent), tostring(send_error))
-  local response_count = 0
-  if type(should_continue) == "function" then
-    while should_continue() do
-      local payload = listener:receive()
-      if payload then
-        response_count = response_count + 1
-        local data = decode_message(payload)
-        if data and data.ip and data.device then
-          print("Govee scan response", tostring(data.device), tostring(data.ip), tostring(data.sku))
-          local ok, err = pcall(discovered_device, driver, data)
-          if not ok then
-            print("Govee discovery processing failed", tostring(err))
-          end
-        else
-          print("Govee received an invalid discovery response")
-        end
+  local seen = {}
+  local ips = {}
+  for _, device in ipairs(devices) do
+    local override = device.preferences and device.preferences.staticIpOverride
+    if override and override ~= "" then
+      seen[override] = true
+    end
+    local configured = device.preferences and device.preferences.extraLightIps
+    for _, ip in ipairs(parse_extra_ips(configured)) do
+      if not seen[ip] then
+        seen[ip] = true
+        ips[#ips + 1] = ip
       end
     end
-  else
-    print("Govee should_continue callback missing", type(should_continue))
   end
-  listener:close()
-  discovery_active = false
-  print("Govee discovery finished; packets", response_count)
+  table.sort(ips)
+  for index, ip in ipairs(ips) do
+    local device_number = index + 1
+    create_virtual_device(
+      driver,
+      "govee-light-" .. tostring(device_number),
+      "Govee LAN Light " .. tostring(device_number),
+      ip
+    )
+  end
 end
 
-local function device_init(_, device)
+local function discovery_handler(driver)
+  print("Govee scan requested; creating virtual devices")
+  local existing_devices = driver:get_devices()
+  create_virtual_device(driver, "govee-light-1", "Govee LAN Light 1", nil)
+  create_extra_devices(driver, existing_devices)
+end
+
+local function device_init(driver, device)
   device:try_update_metadata({ profile = "govee-rgbic-light-v2" })
-  local pending = pending_devices[device.device_network_id]
+  local pending = pending_device_info[device.device_network_id]
   if pending then
-    persist_discovery(device, pending)
-    pending_devices[device.device_network_id] = nil
-  end
-  if not device:get_field("sku") then
+    persist_device_info(device, pending)
+    pending_device_info[device.device_network_id] = nil
+  elseif not device:get_field("sku") then
     device:set_field("sku", "Light", { persist = true })
   end
+  device:emit_event(capabilities.switch.switch.off())
+  device:emit_event(capabilities.switchLevel.level({ value = 1, unit = "%" }))
+  device:emit_event(capabilities.colorControl.color({ hue = 0, saturation = 0 }))
+  device:emit_event(capabilities.colorTemperature.colorTemperature({ value = 2000, unit = "K" }))
   set_scene_state(device, device:get_field("last_scene") or "None")
   set_connection_status(device, "Offline")
   poll_status(device)
+  create_extra_devices(driver)
   device.thread:call_on_schedule(30, function()
     poll_status(device)
   end, "govee_status_poll")
 end
 
+local function device_info_changed(driver, device)
+  create_extra_devices(driver)
+  poll_status(device)
+end
+
 local govee_driver = Driver("govee-lan-lights", {
   discovery = discovery_handler,
-  lifecycle_handlers = { init = device_init },
+  lifecycle_handlers = { init = device_init, infoChanged = device_info_changed },
   capability_handlers = {
     [capabilities.switch.ID] = {
       [capabilities.switch.commands.on.NAME] = command_switch,
