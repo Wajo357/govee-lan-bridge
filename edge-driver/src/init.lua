@@ -190,17 +190,47 @@ local function command_level(_, device, command)
   end
 end
 
-local function command_color(_, device, command)
-  local args = command.args or {}
-  local hue = clamp(tonumber(args.hue) or 0, 0, 100)
-  local saturation = clamp(tonumber(args.saturation) or 0, 0, 100)
+local function send_color(device, hue, saturation)
+  hue = clamp(tonumber(hue) or 0, 0, 100)
+  saturation = clamp(tonumber(saturation) or 100, 0, 100)
   local red, green, blue = hsv_to_rgb(hue, saturation)
   if send_command(device, "colorwc", {
     color = { r = red, g = green, b = blue },
     colorTemInKelvin = 0
   }) then
-    device:emit_event(capabilities.colorControl.color({ hue = hue, saturation = saturation }))
+    device:set_field("last_color_hue", hue)
+    device:set_field("last_color_saturation", saturation)
+    device:emit_event(capabilities.colorControl.hue({ value = hue }))
+    device:emit_event(capabilities.colorControl.saturation({ value = saturation }))
   end
+end
+
+local function command_color(_, device, command)
+  local args = command.args or {}
+  local color = args.color or args[1] or args
+  local hue = color.hue
+  local saturation = color.saturation
+  if hue == nil then
+    hue = device:get_field("last_color_hue") or 0
+  end
+  if saturation == nil then
+    saturation = device:get_field("last_color_saturation") or 100
+  end
+  send_color(device, hue, saturation)
+end
+
+local function command_hue(_, device, command)
+  local args = command.args or {}
+  local hue = args.hue or args[1]
+  local saturation = device:get_field("last_color_saturation") or 100
+  send_color(device, hue, saturation)
+end
+
+local function command_saturation(_, device, command)
+  local args = command.args or {}
+  local saturation = args.saturation or args[1]
+  local hue = device:get_field("last_color_hue") or 0
+  send_color(device, hue, saturation)
 end
 
 local function command_color_temperature(_, device, command)
@@ -394,7 +424,9 @@ local govee_driver = Driver("govee-lan-lights", {
       [capabilities.switchLevel.commands.setLevel.NAME] = command_level
     },
     [capabilities.colorControl.ID] = {
-      [capabilities.colorControl.commands.setColor.NAME] = command_color
+      [capabilities.colorControl.commands.setColor.NAME] = command_color,
+      [capabilities.colorControl.commands.setHue.NAME] = command_hue,
+      [capabilities.colorControl.commands.setSaturation.NAME] = command_saturation
     },
     [capabilities.colorTemperature.ID] = {
       [capabilities.colorTemperature.commands.setColorTemperature.NAME] = command_color_temperature
