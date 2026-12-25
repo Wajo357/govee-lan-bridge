@@ -320,10 +320,11 @@ local function discovery_handler(driver, _, should_continue)
     print("Govee discovery socket creation failed")
     return
   end
-  listener:setoption("reuseaddr", true)
-  local bound = listener:setsockname("*", 4002)
+  local reuse_ok, reuse_error = listener:setoption("reuseaddr", true)
+  print("Govee discovery reuseaddr", tostring(reuse_ok), tostring(reuse_error))
+  local bound, bind_error = listener:setsockname("*", 4002)
   if not bound then
-    print("Govee discovery bind to UDP 4002 failed")
+    print("Govee discovery bind to UDP 4002 failed", tostring(bind_error))
     listener:close()
     return
   end
