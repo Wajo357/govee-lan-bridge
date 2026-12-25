@@ -1,0 +1,39 @@
+{
+  "dashboard": {
+    "states": [
+      { "label": "{{connectionStatus.value}}" }
+    ],
+    "actions": []
+  },
+  "detailView": [
+    {
+      "label": "Connection Status",
+      "displayType": "state",
+      "state": {
+        "label": "{{connectionStatus.value}}",
+        "alternatives": [
+          { "key": "Online", "value": "Online", "type": "active" },
+          { "key": "Offline", "value": "Offline", "type": "inactive" }
+        ]
+      }
+    }
+  ],
+  "automation": {
+    "conditions": [
+      {
+        "label": "Connection Status",
+        "displayType": "list",
+        "list": {
+          "alternatives": [
+            { "key": "Online", "value": "Online", "type": "active" },
+            { "key": "Offline", "value": "Offline", "type": "inactive" }
+          ],
+          "value": "connectionStatus.value",
+          "valueType": "string",
+          "multiSelectable": false
+        }
+      }
+    ],
+    "actions": []
+  }
+}

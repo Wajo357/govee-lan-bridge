@@ -1,0 +1,38 @@
+name: govee-rgbic-light-v2
+components:
+  - id: main
+    label: Govee Light
+    capabilities:
+      - id: switch
+        version: 1
+      - id: switchLevel
+        version: 1
+      - id: colorControl
+        version: 1
+      - id: colorTemperature
+        version: 1
+      - id: yellowdrum27443.goveeScene
+        version: 1
+      - id: yellowdrum27443.connectionStatus
+        version: 1
+      - id: refresh
+        version: 1
+    categories:
+      - name: Light
+preferences:
+  - name: staticIpOverride
+    title: Static Light IP Override (Optional)
+    description: Optional light IP to use if multicast discovery is unavailable.
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ""
+  - name: customSceneJson
+    title: Custom Scene Payload JSON (Optional)
+    description: Full Govee LAN packet or ptReal/scene data object used by the Custom scene command.
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ""

@@ -4,10 +4,20 @@ local cosock = require "cosock"
 local socket = cosock.socket
 local json = require "st.json"
 
-local discovered_ips = {}
+local govee_scene_cap = capabilities["yellowdrum27443.goveeScene"]
+local connection_status_cap = capabilities["yellowdrum27443.connectionStatus"]
+local pending_devices = {}
 
 local function clamp(value, minimum, maximum)
   return math.max(minimum, math.min(maximum, value))
+end
+
+local function device_ip(device)
+  local override = device.preferences and device.preferences.staticIpOverride
+  if override and override ~= "" then
+    return override
+  end
+  return device:get_field("ip")
 end
 
 local function decode_message(payload)
@@ -24,7 +34,7 @@ local function decode_message(payload)
   return decoded.msg.data
 end
 
-local function encode_message(command, data)
+local function message_json(command, data)
   return json.encode({ msg = { cmd = command, data = data } })
 end
 
@@ -36,25 +46,36 @@ local function exchange(ip, command, data, expect_response)
   if not client then
     return nil
   end
-  client:settimeout(1)
-  local sent = client:sendto(encode_message(command, data), ip, 4003)
+  client:settimeout(1.0)
+  local sent = client:sendto(message_json(command, data), ip, 4003)
   if not sent then
     client:close()
     return nil
   end
-  local response = nil
   if expect_response then
-    response = client:receive()
-  end
-  client:close()
-  if expect_response then
+    local response = client:receive()
+    client:close()
     return response
   end
+  client:close()
   return sent
 end
 
-local function is_on(value)
-  return value == true or value == 1 or value == "1" or value == "on" or value == "ON"
+local function set_connection_status(device, status)
+  device:emit_event(connection_status_cap.connectionStatus(status))
+end
+
+local function set_scene_state(device, scene)
+  local value = scene
+  if type(value) == "table" then
+    value = json.encode(value)
+  end
+  if value == nil or tostring(value) == "" then
+    value = "None"
+  end
+  value = tostring(value)
+  device:set_field("last_scene", value, { persist = true })
+  device:emit_event(govee_scene_cap.scene(value))
 end
 
 local function rgb_to_hsv_percent(red, green, blue)
@@ -81,10 +102,9 @@ end
 local function hsv_to_rgb(hue, saturation)
   local h = (clamp(hue, 0, 100) / 100) * 360
   local s = clamp(saturation, 0, 100) / 100
-  local value = 1
-  local chroma = value * s
+  local chroma = s
   local x = chroma * (1 - math.abs((h / 60) % 2 - 1))
-  local offset = value - chroma
+  local offset = 1 - chroma
   local red, green, blue
   if h < 60 then
     red, green, blue = chroma, x, 0
@@ -105,17 +125,21 @@ local function hsv_to_rgb(hue, saturation)
 end
 
 local function poll_status(device)
-  local response = exchange(device:get_field("ip"), "devStatus", {}, true)
+  local response = exchange(device_ip(device), "devStatus", {}, true)
   local status = decode_message(response)
   if not status then
+    set_connection_status(device, "Offline")
+    set_scene_state(device, device:get_field("last_scene") or "None")
     return
   end
+  set_connection_status(device, "Online")
   if status.onOff ~= nil then
-    device:emit_event(is_on(status.onOff) and capabilities.switch.switch.on() or capabilities.switch.switch.off())
+    local on = status.onOff == true or status.onOff == 1 or status.onOff == "1" or status.onOff == "on" or status.onOff == "ON"
+    device:emit_event(on and capabilities.switch.switch.on() or capabilities.switch.switch.off())
   end
   local brightness = tonumber(status.brightness)
   if brightness then
-    device:emit_event(capabilities.switchLevel.level({ value = clamp(brightness, 0, 100), unit = "%" }))
+    device:emit_event(capabilities.switchLevel.level({ value = clamp(brightness, 1, 100), unit = "%" }))
   end
   if type(status.color) == "table" then
     local hue, saturation = rgb_to_hsv_percent(status.color.r, status.color.g, status.color.b)
@@ -123,26 +147,29 @@ local function poll_status(device)
   end
   local kelvin = tonumber(status.colorTemInKelvin)
   if kelvin and kelvin > 0 then
-    device:emit_event(capabilities.colorTemperature.colorTemperature({ value = kelvin, unit = "K" }))
+    device:emit_event(capabilities.colorTemperature.colorTemperature({ value = clamp(kelvin, 2000, 9000), unit = "K" }))
   end
+  local scene = status.scene or status.mode
+  set_scene_state(device, scene or device:get_field("last_scene") or "None")
 end
 
 local function send_command(device, command, data)
-  local sent = exchange(device:get_field("ip"), command, data, false)
-  if sent then
-    poll_status(device)
-  end
+  return exchange(device_ip(device), command, data, false) ~= nil
 end
 
 local function command_switch(_, device, command)
   local value = command.command == "on" and 1 or 0
-  send_command(device, "turn", { value = value })
+  if send_command(device, "turn", { value = value }) then
+    poll_status(device)
+  end
 end
 
 local function command_level(_, device, command)
   local args = command.args or {}
   local level = clamp(tonumber(args.level or args[1]) or 1, 1, 100)
-  send_command(device, "brightness", { value = level })
+  if send_command(device, "brightness", { value = level }) then
+    poll_status(device)
+  end
 end
 
 local function command_color(_, device, command)
@@ -150,26 +177,118 @@ local function command_color(_, device, command)
   local hue = clamp(tonumber(args.hue) or 0, 0, 100)
   local saturation = clamp(tonumber(args.saturation) or 0, 0, 100)
   local red, green, blue = hsv_to_rgb(hue, saturation)
-  send_command(device, "colorwc", {
+  if send_command(device, "colorwc", {
     color = { r = red, g = green, b = blue },
     colorTemInKelvin = 0
-  })
+  }) then
+    poll_status(device)
+  end
 end
 
 local function command_color_temperature(_, device, command)
   local args = command.args or {}
-  local temperature = tonumber(args.temperature or args[1]) or 0
-  send_command(device, "colorwc", {
+  local temperature = tonumber(args.temperature or args[1]) or 2000
+  temperature = clamp(math.floor(temperature + 0.5), 2000, 9000)
+  if send_command(device, "colorwc", {
     color = { r = 0, g = 0, b = 0 },
-    colorTemInKelvin = math.floor(temperature + 0.5)
-  })
+    colorTemInKelvin = temperature
+  }) then
+    poll_status(device)
+  end
+end
+
+local function custom_scene_payload(raw_json)
+  local ok, decoded = pcall(json.decode, raw_json)
+  if not ok or type(decoded) ~= "table" then
+    return nil, nil
+  end
+  local message = type(decoded.msg) == "table" and decoded.msg or decoded
+  local command = message.cmd
+  local data = message.data
+  if not command and decoded.ptReal ~= nil then
+    command, data = "ptReal", decoded.ptReal
+  elseif not command and decoded.scene ~= nil then
+    command, data = "scene", decoded.scene
+  end
+  if (command ~= "ptReal" and command ~= "scene") or type(data) ~= "table" then
+    return nil, nil
+  end
+  return command, data
+end
+
+local function command_scene(_, device, command)
+  local args = command.args or {}
+  local scene = args.scene or args[1]
+  if scene == nil then
+    return
+  end
+  scene = tostring(scene)
+  local raw_json = args.rawJson
+  if (not raw_json or raw_json == "") and scene == "custom" then
+    raw_json = device.preferences and device.preferences.customSceneJson
+  end
+  local sent = false
+  local scene_label = scene
+  if raw_json and raw_json ~= "" then
+    local raw_command, raw_data = custom_scene_payload(raw_json)
+    if raw_command then
+      sent = send_command(device, raw_command, raw_data)
+      scene_label = "Custom " .. raw_command
+    end
+  elseif scene ~= "custom" then
+    local scene_value = tonumber(scene) or scene
+    sent = send_command(device, "scene", { value = scene_value })
+  end
+  if sent then
+    set_scene_state(device, scene_label)
+    poll_status(device)
+  end
 end
 
 local function command_refresh(_, device)
   poll_status(device)
 end
 
-local function discovery_handler(driver)
+local function persist_discovery(device, info)
+  device:set_field("ip", info.ip, { persist = true })
+  device:set_field("sku", info.sku, { persist = true })
+end
+
+local function discovered_device(driver, data)
+  if type(data) ~= "table" or not data.ip or not data.device then
+    return
+  end
+  local device_id = tostring(data.device)
+  local info = {
+    ip = tostring(data.ip),
+    sku = data.sku and tostring(data.sku) or "Light"
+  }
+  pending_devices[device_id] = info
+  local created = pcall(function()
+    driver:try_create_device({
+      type = "LAN",
+      device_network_id = device_id,
+      label = "Govee " .. info.sku,
+      profile = "govee-rgbic-light-v2",
+      manufacturer = "Govee",
+      model = info.sku,
+      vendor_provided_label = "Govee " .. info.sku
+    })
+  end)
+  if not created then
+    pending_devices[device_id] = nil
+    return
+  end
+  local found, device = pcall(function()
+    return driver:get_device_by_id(device_id)
+  end)
+  if found and device then
+    persist_discovery(device, info)
+    pending_devices[device_id] = nil
+  end
+end
+
+local function discovery_handler(driver, _, should_continue)
   local listener = socket.udp()
   if not listener then
     return
@@ -180,31 +299,15 @@ local function discovery_handler(driver)
     listener:close()
     return
   end
-  listener:settimeout(0.25)
-  local scan = encode_message("scan", { account_topic = "reserve" })
-  listener:sendto(scan, "239.255.255.250", 4001)
-  for _ = 1, 20 do
-    local payload = listener:receive()
-    local data = decode_message(payload)
-    if data and data.ip and data.device then
-      local device_id = tostring(data.device)
-      local ip = tostring(data.ip)
-      local sku = data.sku and tostring(data.sku) or "Light"
-      discovered_ips[device_id] = ip
-      driver:try_create_device({
-        type = "LAN",
-        device_network_id = device_id,
-        label = "Govee " .. sku,
-        profile = "govee-rgbic-light",
-        manufacturer = "Govee",
-        model = sku,
-        vendor_provided_label = "Govee " .. sku
-      })
-      if type(driver.get_device_by_id) == "function" then
-        local device = driver:get_device_by_id(device_id)
-        if device then
-          device:set_field("ip", ip, { persist = true })
-          discovered_ips[device_id] = nil
+  listener:settimeout(1.0)
+  listener:sendto(message_json("scan", { account_topic = "reserve" }), "239.255.255.250", 4001)
+  if type(should_continue) == "function" then
+    while should_continue() do
+      local payload = listener:receive()
+      if payload then
+        local data = decode_message(payload)
+        if data then
+          pcall(discovered_device, driver, data)
         end
       end
     end
@@ -213,15 +316,21 @@ local function discovery_handler(driver)
 end
 
 local function device_init(_, device)
-  local ip = discovered_ips[device.device_network_id]
-  if ip then
-    device:set_field("ip", ip, { persist = true })
-    discovered_ips[device.device_network_id] = nil
+  device:try_update_metadata({ profile = "govee-rgbic-light-v2" })
+  local pending = pending_devices[device.device_network_id]
+  if pending then
+    persist_discovery(device, pending)
+    pending_devices[device.device_network_id] = nil
   end
+  if not device:get_field("sku") then
+    device:set_field("sku", "Light", { persist = true })
+  end
+  set_scene_state(device, device:get_field("last_scene") or "None")
+  set_connection_status(device, "Offline")
   poll_status(device)
   device.thread:call_on_schedule(30, function()
     poll_status(device)
-  end, "status_poll")
+  end, "govee_status_poll")
 end
 
 local govee_driver = Driver("govee-lan-lights", {
@@ -240,6 +349,9 @@ local govee_driver = Driver("govee-lan-lights", {
     },
     [capabilities.colorTemperature.ID] = {
       [capabilities.colorTemperature.commands.setColorTemperature.NAME] = command_color_temperature
+    },
+    [govee_scene_cap.ID] = {
+      [govee_scene_cap.commands.setScene.NAME] = command_scene
     },
     [capabilities.refresh.ID] = {
       [capabilities.refresh.commands.refresh.NAME] = command_refresh

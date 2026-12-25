@@ -1,0 +1,20 @@
+{
+  "name": "Connection Status",
+  "attributes": {
+    "connectionStatus": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "enum": ["Online", "Offline"]
+          }
+        },
+        "additionalProperties": false,
+        "required": ["value"]
+      },
+      "enumCommands": []
+    }
+  },
+  "commands": {}
+}

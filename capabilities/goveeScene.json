@@ -1,0 +1,34 @@
+{
+  "name": "Govee Scene",
+  "attributes": {
+    "scene": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "value": { "type": "string" }
+        },
+        "additionalProperties": false,
+        "required": ["value"]
+      },
+      "setter": "setScene",
+      "enumCommands": []
+    }
+  },
+  "commands": {
+    "setScene": {
+      "name": "setScene",
+      "arguments": [
+        {
+          "name": "scene",
+          "optional": false,
+          "schema": { "type": "string" }
+        },
+        {
+          "name": "rawJson",
+          "optional": true,
+          "schema": { "type": "string" }
+        }
+      ]
+    }
+  }
+}
