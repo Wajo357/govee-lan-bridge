@@ -78,7 +78,7 @@ def trigger_scan_and_polls():
 def poller_loop():
     while True:
         trigger_scan_and_polls()
-        time.sleep(15)
+        time.sleep(5)
 
 
 class RelayHandler(BaseHTTPRequestHandler):

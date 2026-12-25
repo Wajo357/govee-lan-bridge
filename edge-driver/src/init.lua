@@ -268,7 +268,7 @@ local function stop_effect(device)
 end
 
 local function poll_status(device)
-  local relay_ip = find_relay_ip(device.driver, device)
+  local relay_ip = find_relay_ip(nil, device)
   if not relay_ip then
     relay_ip = discover_relay_ip()
     if relay_ip then device:set_field("relay_ip", relay_ip, { persist = true }) end
@@ -629,7 +629,7 @@ local function device_init(driver, device)
   set_connection_status(device, valid_ipv4(device_ip(device)) and "Online (UDP Ready)" or "Offline (Set IP in Settings)")
   poll_status(device)
   create_extra_devices(driver)
-  device.thread:call_on_schedule(10, function() poll_status(device) end, "govee_status_poll")
+  device.thread:call_on_schedule(5, function() poll_status(device) end, "govee_status_poll")
 end
 
 local function device_info_changed(driver, device)
