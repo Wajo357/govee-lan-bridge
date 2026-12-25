@@ -3,7 +3,7 @@ local Driver = require "st.driver"
 local cosock = require "cosock"
 local socket = cosock.socket
 local json = require "st.json"
-local http = require "socket.http"
+local http = cosock.asyncify("socket.http")
 local ltn12 = require "ltn12"
 
 local govee_scene_cap = capabilities["yellowdrum27443.goveeScene"]
@@ -16,10 +16,15 @@ local function clamp(value, minimum, maximum)
   return math.max(minimum, math.min(maximum, value))
 end
 
+local function trim(s)
+  return tostring(s or ""):match("^%s*(.-)%s*$")
+end
+
 local function valid_ipv4(address)
   if type(address) ~= "string" then
     return false
   end
+  address = trim(address)
   local first, second, third, fourth = address:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
   if not first or #first > 3 or #second > 3 or #third > 3 or #fourth > 3 then
     return false
@@ -28,7 +33,7 @@ local function valid_ipv4(address)
 end
 
 local function device_ip(device)
-  local override = device.preferences and device.preferences.staticIpOverride
+  local override = trim(device.preferences and device.preferences.staticIpOverride)
   if override and override ~= "" then
     return override
   end
@@ -159,13 +164,13 @@ local function emit_persisted_state(device)
 end
 
 local function find_relay_ip(driver, device)
-  local override = device and device.preferences and device.preferences.piRelayIp
+  local override = trim(device and device.preferences and device.preferences.piRelayIp)
   if valid_ipv4(override) then return override end
   if driver then
     local ok, devs = pcall(function() return driver:get_devices() end)
     if ok and type(devs) == "table" then
       for _, d in ipairs(devs) do
-        local rip = d.preferences and d.preferences.piRelayIp
+        local rip = trim(d.preferences and d.preferences.piRelayIp)
         if valid_ipv4(rip) then return rip end
       end
     end
