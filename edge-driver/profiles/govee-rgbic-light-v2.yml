@@ -13,7 +13,7 @@ components:
         version: 1
       - id: yellowdrum27443.goveeScene
         version: 1
-      - id: yellowdrum27443.connectionStatus
+      - id: yellowdrum27443.goveeConnectionStatus
         version: 1
       - id: refresh
         version: 1

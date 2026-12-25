@@ -5,7 +5,7 @@ local socket = cosock.socket
 local json = require "st.json"
 
 local govee_scene_cap = capabilities["yellowdrum27443.goveeScene"]
-local connection_status_cap = capabilities["yellowdrum27443.connectionStatus"]
+local connection_status_cap = capabilities["yellowdrum27443.goveeConnectionStatus"]
 local pending_device_info = {}
 local status_poll_busy = false
 
@@ -409,7 +409,8 @@ local function device_init(driver, device)
   end
   device:emit_event(capabilities.switch.switch.off())
   device:emit_event(capabilities.switchLevel.level({ value = 1, unit = "%" }))
-  device:emit_event(capabilities.colorControl.color({ hue = 0, saturation = 0 }))
+  device:emit_event(capabilities.colorControl.hue({ value = 0 }))
+  device:emit_event(capabilities.colorControl.saturation({ value = 0 }))
   device:emit_event(capabilities.colorTemperature.colorTemperature({ value = 2000, unit = "K" }))
   set_scene_state(device, device:get_field("last_scene") or "None")
   set_connection_status(device, "Offline (Set IP in Settings)")

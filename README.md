@@ -14,7 +14,7 @@ A community SmartThings Edge driver for Govee Wi-Fi lights that support Govee LA
 1. Enroll the hub in the SmartThings Edge channel `9ad14999-5920-49e0-a3ee-38141d82f5d6`.
 2. Install driver `444f863c-959c-4bef-8ed3-e3dcb67e29cf` from the channel, or package and assign it using the recovery commands in [RECOVERY.md](RECOVERY.md).
 3. In SmartThings, scan for nearby devices. The scan creates `Govee LAN Light 1` without relying on multicast discovery.
-4. Open the device's Settings and enter its reserved address in **Static Light IP Override**. To add more lights, enter comma-separated addresses in **Extra Light IPs**; the driver creates one device per unique address.
+4. Open the device's Settings and enter its reserved address in **Static Light IP Override**. To add multiple bulbs, enter their reserved IPs as a comma-separated list in **Extra Light IPs** on any existing Govee device (for example, `192.168.68.70,192.168.68.71`). Saving the preference or scanning creates a numbered device for each unique IP.
 
 ## Controls
 
@@ -22,7 +22,7 @@ The `main` component exposes standard SmartThings `switch`, `switchLevel` (brigh
 
 The **Set Govee Scene / Effect** Routine action offers scene codes 1-10 and **Custom payload**. To use the custom choice, set **Custom Scene Payload JSON** in device preferences to a Govee LAN packet such as `{"msg":{"cmd":"ptReal","data":{"command":"scene","value":1}}}` or a `scene` command packet. The `setScene` capability command can also receive a `rawJson` argument. These raw payload options support model-specific Curtain Light and RGBIC effects.
 
-Commands and `devStatus` requests are sent directly to each light's UDP port 4003 from an ephemeral hub port. The hub polls every 30 seconds and reads replies when the light returns them to that port. Some firmware, including the tested H70B1, sends status replies to fixed UDP port 4002; SmartThings Edge forbids binding that port, so those lights can remain `Offline` and external changes cannot be synchronized. Control commands update SmartThings optimistically.
+Connection Status reports `Online (UDP Ready)` when a valid configured IPv4 address allows a UDP send to port 4003 to succeed. It reports `Offline (Set IP in Settings)` when the IP is missing/invalid or the send fails. This confirms the hub can send UDP, not that the bulb replied; H70B1 status replies go to fixed port 4002, which SmartThings Edge cannot bind, so external state may not sync.
 
 ## Sample SmartThings Routine Ideas
 
@@ -31,6 +31,8 @@ Commands and `devStatus` requests are sent directly to each light's UDP port 400
 - **LAN Reachability Alert:** If `Connection Status` changes to `Offline`, check power, Wi-Fi, LAN Control, and whether the model returns status to the hub's ephemeral port.
 - **Bedtime Lighting:** At bedtime, set `Color Temperature` to 2700K and brightness to 15%, then turn the light off after a delay.
 - **Away Lighting:** When SmartThings changes to Away, turn the Govee light off; turn it back on with a low brightness when the home becomes occupied.
+- **Washer Finished Alert:** If `GE Washer  Clothing Inside` is `Yes` **AND** `GE Washer  Cycle Status` is `Finished`, run a Govee scene/effect or flash the Govee light to remind everyone to move the wet load.
+- **Dryer Finished Alert:** If `GE Dryer  Clothing Inside` is `Yes` **AND** `GE Dryer  Cycle Status` is `Finished`, run a Govee scene/effect or flash the Govee light to remind everyone to unload the dry load.
 
 ## Development
 

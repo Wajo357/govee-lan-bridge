@@ -1,0 +1,19 @@
+{
+  "dashboard": {
+    "states": [
+      { "label": "{{connectionStatus.value}}" }
+    ],
+    "actions": []
+  },
+  "detailView": [
+    {
+      "label": "Connection Status",
+      "displayType": "state",
+      "state": { "label": "{{connectionStatus.value}}" }
+    }
+  ],
+  "automation": {
+    "conditions": [],
+    "actions": []
+  }
+}

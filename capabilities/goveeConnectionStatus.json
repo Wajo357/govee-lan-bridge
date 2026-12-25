@@ -1,0 +1,17 @@
+{
+  "name": "Govee Connection Status",
+  "attributes": {
+    "connectionStatus": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "value": { "type": "string" }
+        },
+        "additionalProperties": false,
+        "required": ["value"]
+      },
+      "enumCommands": []
+    }
+  },
+  "commands": {}
+}
