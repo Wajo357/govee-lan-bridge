@@ -4,6 +4,7 @@ local cosock = require "cosock"
 local socket = cosock.socket
 local json = require "st.json"
 local http = cosock.asyncify("socket.http")
+http.TIMEOUT = 3
 local ltn12 = require "ltn12"
 
 local govee_scene_cap = capabilities["yellowdrum27443.goveeScene"]
@@ -336,7 +337,12 @@ end
 
 local function send_command(device, command, data)
   local _, sent = exchange(device_ip(device), command, data, false)
-  set_connection_status(device, sent and "Online (UDP Ready)" or "Offline (Set IP in Settings)")
+  local has_relay = find_relay_ip(nil, device) ~= nil
+  if sent then
+    set_connection_status(device, has_relay and "Online (Pi Relay Sync)" or "Online (UDP Ready)")
+  else
+    set_connection_status(device, "Offline (Set IP in Settings)")
+  end
   return sent == true
 end
 
