@@ -284,8 +284,8 @@ local function discovered_device(driver, data)
     sku = data.sku and tostring(data.sku) or "Light"
   }
   pending_devices[device_id] = info
-  local created = pcall(function()
-    driver:try_create_device({
+  local created, create_result = pcall(function()
+    return driver:try_create_device({
       type = "LAN",
       device_network_id = device_id,
       label = "Govee " .. info.sku,
@@ -296,45 +296,65 @@ local function discovered_device(driver, data)
     })
   end)
   if not created then
+    print("Govee try_create_device failed", device_id, tostring(create_result))
     pending_devices[device_id] = nil
     return
   end
+  print("Govee try_create_device returned", device_id, tostring(create_result))
   local found, device = pcall(function()
     return driver:get_device_by_id(device_id)
   end)
   if found and device then
     persist_discovery(device, info)
     pending_devices[device_id] = nil
+    print("Govee device ready", device_id, info.ip, info.sku)
+  else
+    print("Govee device lookup after create failed", device_id, tostring(device))
   end
 end
 
 local function discovery_handler(driver, _, should_continue)
+  print("Govee discovery started")
   local listener = socket.udp()
   if not listener then
+    print("Govee discovery socket creation failed")
     return
   end
   listener:setoption("reuseaddr", true)
   local bound = listener:setsockname("*", 4002)
   if not bound then
+    print("Govee discovery bind to UDP 4002 failed")
     listener:close()
     return
   end
   discovery_active = true
   listener:settimeout(1.0)
-  listener:sendto(message_json("scan", { account_topic = "reserve" }), "239.255.255.250", 4001)
+  local sent, send_error = listener:sendto(message_json("scan", { account_topic = "reserve" }), "239.255.255.250", 4001)
+  print("Govee scan send result", tostring(sent), tostring(send_error))
+  local response_count = 0
   if type(should_continue) == "function" then
     while should_continue() do
       local payload = listener:receive()
       if payload then
+        response_count = response_count + 1
         local data = decode_message(payload)
-        if data then
-          pcall(discovered_device, driver, data)
+        if data and data.ip and data.device then
+          print("Govee scan response", tostring(data.device), tostring(data.ip), tostring(data.sku))
+          local ok, err = pcall(discovered_device, driver, data)
+          if not ok then
+            print("Govee discovery processing failed", tostring(err))
+          end
+        else
+          print("Govee received an invalid discovery response")
         end
       end
     end
+  else
+    print("Govee should_continue callback missing", type(should_continue))
   end
   listener:close()
   discovery_active = false
+  print("Govee discovery finished; packets", response_count)
 end
 
 local function device_init(_, device)
