@@ -76,3 +76,9 @@ cd govee-lan-bridge
 ## Troubleshooting
 - **Light not discovered during Scan:** Verify **LAN Control** is toggled **ON** in the Govee Home app for that device, and open `http://<Relay-IP>:5056` (or run `curl -s localhost:5056/api/scan` on your Pi) to confirm the light responds on your subnet.
 - **Finding your Scene Browser URL:** Check the **Connection Status** tile on your Govee light inside SmartThings—it displays the exact `<Relay-IP>:5056` address to open in your phone or PC browser.
+
+---
+
+## License
+
+This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details. Provided "as is", without warranty of any kind.
