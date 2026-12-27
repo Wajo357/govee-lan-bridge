@@ -253,12 +253,18 @@ local function apply_status_table(device, status)
     device:emit_event(capabilities.switchLevel.level({ value = clamped, unit = "%" }))
   end
   if type(status.color) == "table" then
-    local hue, saturation = rgb_to_hsv_percent(status.color.r, status.color.g, status.color.b)
-    if saturation > 0 then
-      device:set_field("last_color_hue", hue, { persist = true })
-      device:set_field("last_color_saturation", saturation, { persist = true })
-      device:emit_event(capabilities.colorControl.hue({ value = hue }))
-      device:emit_event(capabilities.colorControl.saturation({ value = saturation }))
+    local r = tonumber(status.color.r) or 0
+    local g = tonumber(status.color.g) or 0
+    local b = tonumber(status.color.b) or 0
+    if (r + g + b) > 0 then
+      local hue, saturation = rgb_to_hsv_percent(r, g, b)
+      local h_val = math.floor(hue + 0.5)
+      local s_val = math.floor(saturation + 0.5)
+      device:set_field("last_color_hue", h_val, { persist = true })
+      device:set_field("last_color_saturation", s_val, { persist = true })
+      device:emit_event(capabilities.colorControl.hue({ value = h_val }))
+      device:emit_event(capabilities.colorControl.saturation({ value = s_val }))
+      device:emit_event(capabilities.colorControl.color({ value = { hue = h_val, saturation = s_val } }))
     end
   end
   local kelvin = tonumber(status.colorTemInKelvin)
@@ -331,6 +337,7 @@ local function poll_status(device)
     device:set_field("last_color_saturation", saturation, { persist = true })
     device:emit_event(capabilities.colorControl.hue({ value = hue }))
     device:emit_event(capabilities.colorControl.saturation({ value = saturation }))
+    device:emit_event(capabilities.colorControl.color({ value = { hue = hue, saturation = saturation } }))
   end
   local kelvin = tonumber(status.colorTemInKelvin)
   if kelvin and kelvin > 0 then
@@ -464,6 +471,7 @@ local function send_color(device, hue, saturation)
     device:set_field("last_kelvin", 0, { persist = true })
     device:emit_event(capabilities.colorControl.hue({ value = hue }))
     device:emit_event(capabilities.colorControl.saturation({ value = saturation }))
+    device:emit_event(capabilities.colorControl.color({ value = { hue = hue, saturation = saturation } }))
   end
 end
 
