@@ -127,7 +127,8 @@ local function rgb_to_hsv_percent(red, green, blue)
   local hue = 0
   if delta > 0 then
     if maximum == red then
-      hue = 60 * (((green - blue) / delta) % 6)
+      hue = 60 * ((green - blue) / delta)
+      if hue < 0 then hue = hue + 360 end
     elseif maximum == green then
       hue = 60 * (((blue - red) / delta) + 2)
     else
@@ -264,7 +265,6 @@ local function apply_status_table(device, status)
       device:set_field("last_color_saturation", s_val, { persist = true })
       device:emit_event(capabilities.colorControl.hue({ value = h_val }))
       device:emit_event(capabilities.colorControl.saturation({ value = s_val }))
-      device:emit_event(capabilities.colorControl.color({ value = { hue = h_val, saturation = s_val } }))
     end
   end
   local kelvin = tonumber(status.colorTemInKelvin)
@@ -337,7 +337,6 @@ local function poll_status(device)
     device:set_field("last_color_saturation", saturation, { persist = true })
     device:emit_event(capabilities.colorControl.hue({ value = hue }))
     device:emit_event(capabilities.colorControl.saturation({ value = saturation }))
-    device:emit_event(capabilities.colorControl.color({ value = { hue = hue, saturation = saturation } }))
   end
   local kelvin = tonumber(status.colorTemInKelvin)
   if kelvin and kelvin > 0 then
@@ -471,7 +470,6 @@ local function send_color(device, hue, saturation)
     device:set_field("last_kelvin", 0, { persist = true })
     device:emit_event(capabilities.colorControl.hue({ value = hue }))
     device:emit_event(capabilities.colorControl.saturation({ value = saturation }))
-    device:emit_event(capabilities.colorControl.color({ value = { hue = hue, saturation = saturation } }))
   end
 end
 
