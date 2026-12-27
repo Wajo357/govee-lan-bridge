@@ -2,12 +2,20 @@
 set -e
 
 echo "=== Govee LAN Bridge & UDP 4002 Relay Installer ==="
-INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INSTALL_DIR="${HOME}/govee-lan-bridge"
 CURRENT_USER="$(whoami)"
+RAW_BASE="https://githubusercontent.com"
+
+mkdir -p "${INSTALL_DIR}"
 
 if ! command -v python3 >/dev/null 2>&1; then
   echo "Installing Python 3..."
   sudo apt-get update && sudo apt-get install -y python3
+fi
+
+if [ ! -f "${INSTALL_DIR}/govee_relay.py" ]; then
+  echo "Downloading govee_relay.py..."
+  curl -fsSL "${RAW_BASE}/govee_relay.py" -o "${INSTALL_DIR}/govee_relay.py"
 fi
 
 chmod +x "${INSTALL_DIR}/govee_relay.py"

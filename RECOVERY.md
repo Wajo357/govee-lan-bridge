@@ -1,7 +1,7 @@
 # Recovery & Maintenance Guide — `govee-lan-bridge`
 
 ## Key Identifiers
-- **GitHub Repository:** `https://github.com`
+- **GitHub Repository:** `https://github.com/Wajo357/govee-lan-bridge`
 - **SmartThings Channel:** `Wajo357 LAN Edge Drivers` (`9ad14999-5920-49e0-a3ee-38141d82f5d6`)
 - **Edge Driver Name / ID:** `Govee LAN Lights` (`444f863c-959c-4bef-8ed3-e3dcb67e29cf`)
 - **Local Secrets File (Git-Ignored):** `~/govee-lan-bridge/govee_secrets.json` (`chmod 600`)

@@ -33,13 +33,13 @@ Your device's **Connection Status** tile in SmartThings automatically shows whic
 ## Quick Setup
 
 ### Step 1: Enroll Your Hub & Install the Edge Driver
-1. Open the **[Wajo357 LAN Edge Drivers Channel Invite](https://smartthings.com)** (or open the **`Wajo357 LAN Edge Drivers`** channel).
+1. Open the **[Wajo357 LAN Edge Drivers Channel Invite](https://bestow-regional.api.smartthings.com/invite/9ad14999-5920-49e0-a3ee-38141d82f5d6)** (or open the **`Wajo357 LAN Edge Drivers`** channel).
 2. Click **Enroll**, select your SmartThings Hub, click **Available Drivers**, and click **Install** next to **Govee LAN Lights**.
 
 ### Step 2A: `2-Way Pi Sync` & `Full API + Scenes` Setup (Recommended)
 Run these three commands on your Raspberry Pi or Linux server:
 ```bash
-git clone https://github.com
+git clone https://github.com/Wajo357/govee-lan-bridge
 cd govee-lan-bridge
 ./install.sh
 ```
