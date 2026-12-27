@@ -235,7 +235,7 @@ local function fetch_relay_devices(relay_ip, do_scan)
   if tonumber(code) ~= 200 then return nil end
   local ok, decoded = pcall(json.decode, table.concat(chunks))
   if ok and type(decoded) == "table" and type(decoded.devices) == "table" then
-    return decoded.devices
+    return decoded.devices, decoded.api_configured == true
   end
   return nil
 end
@@ -289,11 +289,13 @@ local function poll_status(device)
   end
   local target_ip = device_ip(device)
   if relay_ip and valid_ipv4(target_ip) then
-    local rdevs = fetch_relay_devices(relay_ip, false)
+    local rdevs, api_ok = fetch_relay_devices(relay_ip, false)
     if rdevs then
+      device:set_field("api_ok", api_ok, { persist = true })
       for _, entry in ipairs(rdevs) do
         if entry.ip == target_ip and type(entry.state) == "table" then
-          set_connection_status(device, "Online (Relay: " .. relay_ip .. ":5056)")
+          local mode_lbl = api_ok and ("Full API + Scenes (" .. relay_ip .. ":5056)") or ("2-Way Pi Sync (" .. relay_ip .. ":5056)")
+          set_connection_status(device, mode_lbl)
           local last_cmd = tonumber(device:get_field("last_command_at")) or 0
           if (os.time() - last_cmd) >= 6 then
             apply_status_table(device, entry.state)
@@ -329,7 +331,7 @@ local function poll_status(device)
     response = nil
     sent = false
   end
-  set_connection_status(device, sent and "Online (UDP Ready)" or "Offline (Set IP in Settings)")
+  set_connection_status(device, sent and "Basic LAN (1-Way)" or "Offline (Set IP in Settings)")
   local status = decode_message(response)
   if not status then
     set_scene_state(device, device:get_field("last_scene") or "None")
@@ -368,7 +370,9 @@ local function send_command(device, command, data)
   local _, sent = exchange(device_ip(device), command, data, false)
   local rip = find_relay_ip(nil, device)
   if sent then
-    set_connection_status(device, rip and ("Online (Relay: " .. rip .. ":5056)") or "Online (UDP Ready)")
+    local api_ok = device:get_field("api_ok") == true
+    local mode_lbl = rip and ((api_ok and "Full API + Scenes (" or "2-Way Pi Sync (") .. rip .. ":5056)") or "Basic LAN (1-Way)"
+    set_connection_status(device, mode_lbl)
   else
     set_connection_status(device, "Offline (Set IP in Settings)")
   end
@@ -707,7 +711,7 @@ local function device_init(_driver, device)
     device:set_field("sku", "Light", { persist = true })
   end
   emit_persisted_state(device)
-  set_connection_status(device, valid_ipv4(device_ip(device)) and "Online (UDP Ready)" or "Offline (Set IP in Settings)")
+  set_connection_status(device, valid_ipv4(device_ip(device)) and "Basic LAN (1-Way)" or "Offline (Set IP in Settings)")
   poll_status(device)
   device.thread:call_on_schedule(5, function()
     poll_status(device)

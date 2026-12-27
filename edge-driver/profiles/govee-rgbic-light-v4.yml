@@ -20,48 +20,8 @@ components:
     categories:
       - name: Light
 preferences:
-  - name: customScene1
-    title: Custom Scene / DIY 1
-    description: Exact Govee Scene/DIY name (open raspberrypi.local:5056 in browser to browse & copy)
-    required: false
-    preferenceType: string
-    definition:
-      stringType: text
-      default: "bed time"
-  - name: customScene2
-    title: Custom Scene / DIY 2
-    description: Exact Govee Scene/DIY name (open raspberrypi.local:5056 in browser to browse & copy)
-    required: false
-    preferenceType: string
-    definition:
-      stringType: text
-      default: "daddy's plant special"
-  - name: customScene3
-    title: Custom Scene / DIY 3
-    description: Scene/DIY name or raw JSON for slot 3
-    required: false
-    preferenceType: string
-    definition:
-      stringType: text
-      default: ""
-  - name: customScene4
-    title: Custom Scene / DIY 4
-    description: Scene/DIY name or raw JSON for slot 4
-    required: false
-    preferenceType: string
-    definition:
-      stringType: text
-      default: ""
-  - name: customScene5
-    title: Custom Scene / DIY 5
-    description: Scene/DIY name or raw JSON for slot 5
-    required: false
-    preferenceType: string
-    definition:
-      stringType: text
-      default: ""
   - name: transitionSeconds
-    title: Brightness Fade Seconds
+    title: "Brightness Fade Seconds"
     description: Smooth fade duration when changing brightness (0 for instant, up to 10s)
     required: false
     preferenceType: integer
@@ -69,25 +29,65 @@ preferences:
       minimum: 0
       maximum: 10
       default: 0
-  - name: piRelayIp
-    title: Pi Relay IP Override
-    description: Auto-discovered via UDP 5057; only needed across VLANs
-    required: false
-    preferenceType: string
-    definition:
-      stringType: text
-      default: ""
   - name: staticIpOverride
-    title: Static Light IP Override
-    description: Optional static IPv4 for hub-only mode without Pi Relay
+    title: "[Basic LAN] Static Light IP"
+    description: Required only if running 1-way without Pi Relay (enter light's local IPv4)
     required: false
     preferenceType: string
     definition:
       stringType: text
       default: ""
   - name: extraLightIps
-    title: Extra Govee Light IPs
-    description: Comma-separated IPv4s if not using Pi Relay
+    title: "[Basic LAN] Extra Light IPs"
+    description: Comma-separated IPv4s if running multiple lights without Pi Relay
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ""
+  - name: piRelayIp
+    title: "[2-Way Pi] Relay IP Override"
+    description: Auto-detected automatically; only enter if your Pi is on another subnet
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ""
+  - name: customScene1
+    title: "[Full API] Custom Scene / DIY 1"
+    description: "To browse & copy names, open the Relay IP:5056 URL shown on Connection Status in a browser"
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: "bed time"
+  - name: customScene2
+    title: "[Full API] Custom Scene / DIY 2"
+    description: "To browse & copy names, open the Relay IP:5056 URL shown on Connection Status in a browser"
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: "daddy's plant special"
+  - name: customScene3
+    title: "[Full API] Custom Scene / DIY 3"
+    description: "To browse & copy names, open the Relay IP:5056 URL shown on Connection Status in a browser"
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ""
+  - name: customScene4
+    title: "[Full API] Custom Scene / DIY 4"
+    description: "To browse & copy names, open the Relay IP:5056 URL shown on Connection Status in a browser"
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ""
+  - name: customScene5
+    title: "[Full API] Custom Scene / DIY 5"
+    description: "To browse & copy names, open the Relay IP:5056 URL shown on Connection Status in a browser"
     required: false
     preferenceType: string
     definition:

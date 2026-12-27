@@ -261,7 +261,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/api/"):
             with lock:
-                body_obj = {"devices": list(devices.values())}
+                body_obj = {"devices": list(devices.values()), "api_configured": bool(scene_catalog)}
             self._send_json(200, body_obj)
         else:
             self.send_response(404)
