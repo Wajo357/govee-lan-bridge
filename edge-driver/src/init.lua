@@ -559,6 +559,19 @@ local function trigger_relay_scene(device, scene_name)
   return false
 end
 
+local function resolve_custom_slot(device, lower)
+  local prefs = device.preferences or {}
+  local slot_map = {
+    custom = prefs.customScene1 or prefs.customSceneJson,
+    custom_1 = prefs.customScene1,
+    custom_2 = prefs.customScene2,
+    custom_3 = prefs.customScene3,
+    custom_4 = prefs.customScene4,
+    custom_5 = prefs.customScene5
+  }
+  return trim(slot_map[lower])
+end
+
 local function command_scene(_, device, command)
   local args = command.args or {}
   local scene = args.scene or args[1]
@@ -570,29 +583,27 @@ local function command_scene(_, device, command)
     return
   end
   stop_effect(device)
-  local raw_json = args.rawJson
-  if (not raw_json or raw_json == "") and lower == "custom" then
-    raw_json = trim(device.preferences and device.preferences.customSceneJson)
+  local target_payload = trim(args.rawJson)
+  local is_slot = (lower == "custom" or lower:match("^custom_[1-5]$") ~= nil)
+  if target_payload == "" and is_slot then
+    target_payload = resolve_custom_slot(device, lower)
   end
-  local sent, scene_label = false, scene
-  if raw_json and raw_json ~= "" then
-    local raw_command, raw_data = custom_scene_payload(raw_json)
+  local sent = false
+  if target_payload ~= "" then
+    local raw_command, raw_data = custom_scene_payload(target_payload)
     if raw_command then
       sent = send_command(device, raw_command, raw_data)
-      scene_label = "Custom " .. raw_command
-    elseif trigger_relay_scene(device, raw_json) then
+    elseif trigger_relay_scene(device, target_payload) then
       sent = true
-      scene_label = "custom"
     end
-  elseif lower ~= "custom" then
+  elseif not is_slot then
     if trigger_relay_scene(device, scene) then
       sent = true
-      scene_label = "custom"
     else
       sent = send_command(device, "scene", { value = tonumber(scene) or scene })
     end
   end
-  if sent then set_scene_state(device, scene_label) end
+  if sent then set_scene_state(device, scene) end
 end
 
 local function command_refresh(_, device)
@@ -613,7 +624,7 @@ local function create_virtual_device(driver, device_id, label, ip, relay_ip)
       type = "LAN",
       device_network_id = device_id,
       label = label,
-      profile = "govee-rgbic-light-v3",
+      profile = "govee-rgbic-light-v4",
       manufacturer = "Govee",
       model = info.sku,
       vendor_provided_label = label
@@ -687,7 +698,7 @@ local function discovery_handler(driver)
 end
 
 local function device_init(_driver, device)
-  device:try_update_metadata({ profile = "govee-rgbic-light-v3" })
+  device:try_update_metadata({ profile = "govee-rgbic-light-v4" })
   local pending = pending_device_info[device.device_network_id]
   if pending then
     persist_device_info(device, pending)

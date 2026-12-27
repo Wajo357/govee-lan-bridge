@@ -7,6 +7,7 @@ import time
 import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 MCAST_GROUP = "239.255.255.250"
 SCAN_PORT = 4001
@@ -20,7 +21,6 @@ devices = {}
 scene_catalog = {}
 lock = threading.Lock()
 
-
 def load_api_key():
     if os.environ.get("GOVEE_API_KEY"):
         return os.environ["GOVEE_API_KEY"].strip()
@@ -29,7 +29,6 @@ def load_api_key():
             return str(json.load(f).get("api_key", "")).strip()
     except Exception:
         return ""
-
 
 def govee_api_request(path, payload=None):
     api_key = load_api_key()
@@ -40,7 +39,6 @@ def govee_api_request(path, payload=None):
     req = urllib.request.Request(GOVEE_API_BASE + path, data=data, headers=headers, method="POST" if data else "GET")
     with urllib.request.urlopen(req, timeout=10) as resp:
         return json.loads(resp.read().decode("utf-8"))
-
 
 def refresh_scene_catalog():
     api_key = load_api_key()
@@ -76,10 +74,8 @@ def refresh_scene_catalog():
         with lock:
             scene_catalog.clear()
             scene_catalog.update(new_catalog)
-        print(f"Loaded Govee API scenes for {len(new_catalog)} device(s)", flush=True)
-    except Exception as e:
-        print(f"Govee API scene catalog refresh failed: {e}", flush=True)
-
+    except Exception:
+        pass
 
 def trigger_cloud_scene(ip, scene_query):
     query = str(scene_query or "").strip()
@@ -88,17 +84,16 @@ def trigger_cloud_scene(ip, scene_query):
     with lock:
         dev_entry = devices.get(ip, {})
         mac = str(dev_entry.get("device", "")).upper()
-        cat = scene_catalog.get(mac)
-        if not cat and len(scene_catalog) == 1:
-            cat = next(iter(scene_catalog.values()))
-    if not cat:
-        return False, "No Govee API catalog loaded for device"
-    match = cat["scenes"].get(query.lower())
+        cat = scene_catalog.get(mac) or (next(iter(scene_catalog.values())) if len(scene_catalog) == 1 else None)
+    match = None
+    if cat:
+        match = cat["scenes"].get(query.lower()) or next((v for k, v in cat["scenes"].items() if query.lower() in k), None)
     if not match:
-        for k, v in cat["scenes"].items():
-            if query.lower() in k:
-                match = v
-                break
+        refresh_scene_catalog()
+        with lock:
+            cat = scene_catalog.get(mac) or (next(iter(scene_catalog.values())) if len(scene_catalog) == 1 else None)
+        if cat:
+            match = cat["scenes"].get(query.lower()) or next((v for k, v in cat["scenes"].items() if query.lower() in k), None)
     if not match:
         return False, f"Scene '{query}' not found"
     payload = {
@@ -124,7 +119,6 @@ def trigger_cloud_scene(ip, scene_query):
     except Exception as e:
         return False, str(e)
 
-
 def discovery_beacon():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -136,7 +130,6 @@ def discovery_beacon():
                 sock.sendto(b"GOVEE_RELAY_HERE", addr)
         except Exception:
             time.sleep(0.2)
-
 
 def udp_listener():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
@@ -171,7 +164,6 @@ def udp_listener():
         except Exception:
             time.sleep(0.2)
 
-
 def trigger_scan_and_polls():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
@@ -188,15 +180,50 @@ def trigger_scan_and_polls():
     finally:
         sock.close()
 
-
 def poller_loop():
     while True:
         trigger_scan_and_polls()
         time.sleep(5)
 
+def render_web_ui():
+    with lock:
+        devs = list(devices.values())
+        cats = dict(scene_catalog)
+    items_html = []
+    for _, info in cats.items():
+        sku = info.get("sku", "Light")
+        for s in sorted(info.get("scenes", {}).values(), key=lambda x: (x["instance"], x["name"].lower())):
+            tag = "DIY" if s["instance"] == "diyScene" else "Scene"
+            safe_name = s["name"].replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")
+            js_name = s["name"].replace("\\", "\\\\").replace("'", "\\'")
+            items_html.append(
+                f'<div class="item" data-name="{safe_name.lower()}">'
+                f'<span><b>{safe_name}</b> <small>({sku} &bull; {tag})</small></span>'
+                f'<button type="button" onclick="copyName(this, \'{js_name}\')">Copy</button></div>'
+            )
+    list_block = "".join(items_html) or "<p>No Govee API key saved yet (local LAN mode active).</p>"
+    return f"""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Govee LAN Relay &amp; Scene Browser</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:680px;margin:24px auto;padding:0 16px;background:#111;color:#eee}}
+input{{width:100%;padding:10px;font-size:16px;border-radius:8px;border:1px solid #444;background:#222;color:#fff;box-sizing:border-box}}
+.item{{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid #2a2a2a}}
+button{{background:#2563eb;color:#fff;border:none;border-radius:6px;padding:6px 12px;cursor:pointer}}
+small{{color:#9ca3af}}</style></head><body>
+<h2>Govee LAN Relay &amp; Scene Browser</h2>
+<p>Discovered LAN Lights: <b>{len(devs)}</b> &bull; <a href="/?refresh=1" style="color:#60a5fa">Refresh Scene List</a></p>
+<form method="POST" action="/save-key" style="margin:12px 0;display:flex;gap:8px">
+<input name="api_key" placeholder="Paste Govee API Key (optional, saved locally on Pi)..." style="flex:1">
+<button type="submit">Save Key</button></form>
+<p><small>Copy any exact Scene or DIY name below and paste it into SmartThings &rarr; Settings &rarr; Custom Scene / DIY 1&ndash;5.</small></p>
+<input id="q" placeholder="Search scenes &amp; DIYs (e.g. bed time, Sunset, Rainbow)..." oninput="filterList()">
+<div id="list" style="margin-top:12px">{list_block}</div>
+<script>
+function filterList(){{var v=document.getElementById('q').value.toLowerCase();
+document.querySelectorAll('.item').forEach(function(el){{el.style.display=el.dataset.name.includes(v)?'flex':'none';}});}}
+function copyName(btn,txt){{navigator.clipboard.writeText(txt);btn.textContent='Copied!';setTimeout(()=>btn.textContent='Copy',1200);}}
+</script></body></html>"""
 
 ThreadingHTTPServer.allow_reuse_address = True
-
 
 class RelayHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
@@ -211,6 +238,16 @@ class RelayHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/" or self.path.startswith("/?"):
+            if "refresh=1" in self.path:
+                refresh_scene_catalog()
+            html = render_web_ui().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+            return
         if self.path.startswith("/api/scan"):
             trigger_scan_and_polls()
             time.sleep(1.0)
@@ -219,10 +256,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             time.sleep(0.35)
         elif self.path.startswith("/api/scenes"):
             with lock:
-                all_scenes = {
-                    mac: sorted([v["name"] for v in info["scenes"].values()])
-                    for mac, info in scene_catalog.items()
-                }
+                all_scenes = {mac: sorted([v["name"] for v in info["scenes"].values()]) for mac, info in scene_catalog.items()}
             self._send_json(200, {"scenes": all_scenes})
             return
         if self.path.startswith("/api/"):
@@ -234,6 +268,22 @@ class RelayHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_POST(self):
+        if self.path == "/save-key":
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length).decode("utf-8", errors="ignore")
+            new_key = (parse_qs(raw).get("api_key", [""])[0]).strip()
+            if new_key:
+                with open(SECRETS_PATH, "w", encoding="utf-8") as f:
+                    json.dump({"api_key": new_key}, f, indent=2)
+                try:
+                    os.chmod(SECRETS_PATH, 0o600)
+                except Exception:
+                    pass
+                refresh_scene_catalog()
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.end_headers()
+            return
         if self.path.startswith("/api/scene"):
             length = int(self.headers.get("Content-Length", 0))
             raw = self.rfile.read(length).decode("utf-8", errors="ignore")
@@ -247,7 +297,6 @@ class RelayHandler(BaseHTTPRequestHandler):
         else:
             self.send_response(404)
             self.end_headers()
-
 
 if __name__ == "__main__":
     threading.Thread(target=discovery_beacon, daemon=True).start()
