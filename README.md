@@ -4,6 +4,8 @@ Control Wi-Fi **Govee Lights** (Curtain Lights `H70B1`, RGBIC Strips, Glide, Flo
 
 ---
 
+- **Automatic Offline/Online Health Sync:** Marks lights **Offline** in SmartThings after 3 missed checks if unplugged or switched off at the wall, and restores **Online** immediately when powered back on.
+
 ## Three Flexible Operating Modes
 Your device's **Connection Status** tile in SmartThings automatically shows which mode is active:
 
@@ -33,7 +35,7 @@ Your device's **Connection Status** tile in SmartThings automatically shows whic
 ## Quick Setup
 
 ### Step 1: Enroll Your Hub & Install the Edge Driver
-1. Open the **[[Wajo357 SmartThings Edge Drivers](https://https://smartthings.com/invite/o3jVLzv53R2V) Channel Invite](https://bestow-regional.api.smartthings.com/invite/9ad14999-5920-49e0-a3ee-38141d82f5d6)** (or open the **`[Wajo357 SmartThings Edge Drivers](https://https://smartthings.com/invite/o3jVLzv53R2V)`** channel).
+1. Open the **[[Wajo357 SmartThings Edge Drivers](https://https://smartthings.com/invite/o3jVLzv53R2V) Channel Invite](https://bestow-regional.api.smartthings.com/invite/o3jVLzv53R2V)** (or open the **`[Wajo357 SmartThings Edge Drivers](https://https://smartthings.com/invite/o3jVLzv53R2V)`** channel).
 2. Click **Enroll**, select your SmartThings Hub, click **Available Drivers**, and click **Install** next to **Govee LAN Lights**.
 
 ### Step 2A: `2-Way Pi Sync` & `Full API + Scenes` Setup (Recommended)
