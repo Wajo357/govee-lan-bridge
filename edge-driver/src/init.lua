@@ -640,15 +640,10 @@ local function device_init(driver, device)
   end
   emit_persisted_state(device)
   set_connection_status(device, valid_ipv4(device_ip(device)) and "Online (UDP Ready)" or "Offline (Set IP in Settings)")
-  create_extra_devices(driver)
+  poll_status(device)
   device.thread:call_on_schedule(5, function()
-    cosock.spawn(function()
-      poll_status(device)
-    end)
-  end, "govee_status_poll")
-  cosock.spawn(function()
     poll_status(device)
-  end)
+  end, "poll_timer")
 end
 
 local function device_info_changed(driver, device)
