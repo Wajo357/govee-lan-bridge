@@ -297,8 +297,20 @@ local function poll_status(device)
           local last_cmd = tonumber(device:get_field("last_command_at")) or 0
           if (os.time() - last_cmd) >= 6 then
             apply_status_table(device, entry.state)
+            local st = entry.state
+            local is_on = st.onOff == true or st.onOff == 1 or st.onOff == "1"
+            local c = type(st.color) == "table" and st.color or {}
+            local rgb_sum = (tonumber(c.r) or 0) + (tonumber(c.g) or 0) + (tonumber(c.b) or 0)
+            local kelv = tonumber(st.colorTemInKelvin) or 0
+            local cur_scene = device:get_field("last_scene") or "none"
+            if is_on and rgb_sum == 0 and kelv == 0 then
+              set_scene_state(device, "govee_app_scene")
+            elseif cur_scene == "govee_app_scene" then
+              set_scene_state(device, "none")
+            else
+              set_scene_state(device, cur_scene)
+            end
           end
-          set_scene_state(device, device:get_field("last_scene") or "None")
           return
         end
       end
