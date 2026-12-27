@@ -54,8 +54,8 @@ preferences:
       maximum: 10
       default: 0
   - name: customSceneJson
-    title: Custom Scene JSON Payload (Optional)
-    description: Raw Govee ptReal or scene JSON payload used when Scene is set to custom
+    title: Custom Scene / DIY Name or JSON (Optional)
+    description: Enter a Govee Scene/DIY name (e.g. bed time, Sunset) or raw JSON payload when Scene is set to Custom Scene
     required: false
     preferenceType: string
     definition:

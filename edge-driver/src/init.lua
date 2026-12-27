@@ -532,6 +532,33 @@ local function custom_scene_payload(raw_json)
   return command, data
 end
 
+local function trigger_relay_scene(device, scene_name)
+  local relay_ip = find_relay_ip(nil, device)
+  local target_ip = device_ip(device)
+  if not relay_ip or not valid_ipv4(target_ip) then
+    return false
+  end
+  local payload = json.encode({ ip = target_ip, scene = tostring(scene_name) })
+  local chunks = {}
+  local _, code = http.request({
+    url = "http://" .. relay_ip .. ":5056/api/scene",
+    method = "POST",
+    headers = {
+      ["Content-Type"] = "application/json",
+      ["Content-Length"] = tostring(#payload)
+    },
+    source = ltn12.source.string(payload),
+    sink = ltn12.sink.table(chunks)
+  })
+  if tonumber(code) == 200 then
+    device:set_field("last_command_at", os.time())
+    device:set_field("last_switch", true, { persist = true })
+    device:emit_event(capabilities.switch.switch.on())
+    return true
+  end
+  return false
+end
+
 local function command_scene(_, device, command)
   local args = command.args or {}
   local scene = args.scene or args[1]
@@ -545,7 +572,7 @@ local function command_scene(_, device, command)
   stop_effect(device)
   local raw_json = args.rawJson
   if (not raw_json or raw_json == "") and lower == "custom" then
-    raw_json = device.preferences and device.preferences.customSceneJson
+    raw_json = trim(device.preferences and device.preferences.customSceneJson)
   end
   local sent, scene_label = false, scene
   if raw_json and raw_json ~= "" then
@@ -553,9 +580,17 @@ local function command_scene(_, device, command)
     if raw_command then
       sent = send_command(device, raw_command, raw_data)
       scene_label = "Custom " .. raw_command
+    elseif trigger_relay_scene(device, raw_json) then
+      sent = true
+      scene_label = "custom"
     end
   elseif lower ~= "custom" then
-    sent = send_command(device, "scene", { value = tonumber(scene) or scene })
+    if trigger_relay_scene(device, scene) then
+      sent = true
+      scene_label = "custom"
+    else
+      sent = send_command(device, "scene", { value = tonumber(scene) or scene })
+    end
   end
   if sent then set_scene_state(device, scene_label) end
 end
