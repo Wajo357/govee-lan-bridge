@@ -281,6 +281,19 @@ local function stop_effect(device)
   return token
 end
 
+local function record_health(device, is_alive)
+  if is_alive then
+    device:set_field("missed_polls", 0)
+    device:online()
+  else
+    local misses = (tonumber(device:get_field("missed_polls")) or 0) + 1
+    device:set_field("missed_polls", misses)
+    if misses >= 3 then
+      device:offline()
+    end
+  end
+end
+
 local function poll_status(device)
   local relay_ip = find_relay_ip(nil, device)
   if not relay_ip then
@@ -296,7 +309,8 @@ local function poll_status(device)
         if entry.ip == target_ip and type(entry.state) == "table" then
           local mode_lbl = api_ok and ("Full API + Scenes (" .. relay_ip .. ":5056)") or ("2-Way Pi Sync (" .. relay_ip .. ":5056)")
           set_connection_status(device, mode_lbl)
-          local last_cmd = tonumber(device:get_field("last_command_at")) or 0
+          record_health(device, true)
+    local last_cmd = tonumber(device:get_field("last_command_at")) or 0
           if (os.time() - last_cmd) >= 6 then
             apply_status_table(device, entry.state)
             local st = entry.state
@@ -332,6 +346,7 @@ local function poll_status(device)
     sent = false
   end
   set_connection_status(device, sent and "Basic LAN (1-Way)" or "Offline (Set IP in Settings)")
+  record_health(device, sent)
   local status = decode_message(response)
   if not status then
     set_scene_state(device, device:get_field("last_scene") or "None")
