@@ -22,7 +22,7 @@ components:
 preferences:
   - name: customScene1
     title: Custom Scene / DIY 1
-    description: Scene/DIY name (browse at http://<PI-IP>:5056) or raw JSON for slot 1
+    description: Scene/DIY name (browse at PI-IP:5056 (e.g. 192.168.68.54:5056)) or raw JSON for slot 1
     required: false
     preferenceType: string
     definition:
@@ -30,7 +30,7 @@ preferences:
       default: "bed time"
   - name: customScene2
     title: Custom Scene / DIY 2
-    description: Scene/DIY name (browse at http://<PI-IP>:5056) or raw JSON for slot 2
+    description: Scene/DIY name (browse at PI-IP:5056 (e.g. 192.168.68.54:5056)) or raw JSON for slot 2
     required: false
     preferenceType: string
     definition:
