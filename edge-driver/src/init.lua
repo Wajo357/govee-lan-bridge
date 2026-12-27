@@ -294,7 +294,10 @@ local function poll_status(device)
       for _, entry in ipairs(rdevs) do
         if entry.ip == target_ip and type(entry.state) == "table" then
           set_connection_status(device, "Online (Pi Relay Sync)")
-          apply_status_table(device, entry.state)
+          local last_cmd = tonumber(device:get_field("last_command_at")) or 0
+          if (os.time() - last_cmd) >= 6 then
+            apply_status_table(device, entry.state)
+          end
           set_scene_state(device, device:get_field("last_scene") or "None")
           return
         end
@@ -349,6 +352,7 @@ local function poll_status(device)
 end
 
 local function send_command(device, command, data)
+  device:set_field("last_command_at", os.time())
   local _, sent = exchange(device_ip(device), command, data, false)
   local has_relay = find_relay_ip(nil, device) ~= nil
   if sent then
