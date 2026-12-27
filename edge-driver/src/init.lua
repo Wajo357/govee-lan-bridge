@@ -21,6 +21,12 @@ local function trim(s)
   return tostring(s or ""):match("^%s*(.-)%s*$")
 end
 
+local function safe_number(value)
+  if type(value) == "number" then return value end
+  if type(value) == "string" then return tonumber(value) end
+  return nil
+end
+
 local function valid_ipv4(address)
   if type(address) ~= "string" then
     return false
@@ -167,13 +173,13 @@ end
 local function emit_persisted_state(device)
   local is_on = device:get_field("last_switch")
   device:emit_event(is_on and capabilities.switch.switch.on() or capabilities.switch.switch.off())
-  local level = tonumber(device:get_field("last_level")) or 100
+  local level = safe_number(device:get_field("last_level")) or 100
   device:emit_event(capabilities.switchLevel.level({ value = clamp(level, 1, 100), unit = "%" }))
-  local hue = tonumber(device:get_field("last_color_hue")) or 0
-  local sat = tonumber(device:get_field("last_color_saturation")) or 0
+  local hue = safe_number(device:get_field("last_color_hue")) or 0
+  local sat = safe_number(device:get_field("last_color_saturation")) or 0
   device:emit_event(capabilities.colorControl.hue({ value = clamp(hue, 0, 100) }))
   device:emit_event(capabilities.colorControl.saturation({ value = clamp(sat, 0, 100) }))
-  local kelvin = tonumber(device:get_field("last_kelvin")) or 2700
+  local kelvin = safe_number(device:get_field("last_kelvin")) or 2700
   device:emit_event(capabilities.colorTemperature.colorTemperature({ value = clamp(kelvin, 2000, 9000), unit = "K" }))
   set_scene_state(device, device:get_field("last_scene") or "None")
 end
@@ -286,20 +292,7 @@ local function record_health(device, is_alive)
     device:set_field("missed_polls", 0)
     device:online()
   else
-    local misses = (tonumber(device:get_field("missed_polls")) or 0) + 1
-    device:set_field("missed_polls", misses)
-    if misses >= 3 then
-      device:offline()
-    end
-  end
-end
-
-local function record_health(device, is_alive)
-  if is_alive then
-    device:set_field("missed_polls", 0)
-    device:online()
-  else
-    local misses = (tonumber(device:get_field("missed_polls")) or 0) + 1
+    local misses = (safe_number(device:get_field("missed_polls")) or 0) + 1
     device:set_field("missed_polls", misses)
     if misses >= 3 then
       device:offline()
@@ -321,10 +314,14 @@ local function poll_status(device)
       for _, entry in ipairs(rdevs) do
         if entry.ip == target_ip and type(entry.state) == "table" then
           local mode_lbl = api_ok and ("Full API + Scenes (" .. relay_ip .. ":5056)") or ("2-Way Pi Sync (" .. relay_ip .. ":5056)")
+          if entry.online == false then
+            set_connection_status(device, "Offline (Light Not Responding)")
+            record_health(device, false)
+            return
+          end
           set_connection_status(device, mode_lbl)
           record_health(device, true)
-    record_health(device, true)
-    local last_cmd = tonumber(device:get_field("last_command_at")) or 0
+          local last_cmd = safe_number(device:get_field("last_command_at")) or 0
           if (os.time() - last_cmd) >= 6 then
             apply_status_table(device, entry.state)
             local st = entry.state
@@ -359,10 +356,10 @@ local function poll_status(device)
     response = nil
     sent = false
   end
-  set_connection_status(device, sent and "Basic LAN (1-Way)" or "Offline (Set IP in Settings)")
-  record_health(device, sent)
-  record_health(device, sent)
   local status = decode_message(response)
+  local alive = sent and status ~= nil
+  set_connection_status(device, alive and "Basic LAN (1-Way)" or "Offline (Set IP in Settings)")
+  record_health(device, alive)
   if not status then
     set_scene_state(device, device:get_field("last_scene") or "None")
     return
@@ -395,6 +392,14 @@ local function poll_status(device)
   set_scene_state(device, scene or device:get_field("last_scene") or "None")
 end
 
+local function safe_poll_status(device)
+  local ok, err = pcall(poll_status, device)
+  if not ok then
+    print("Govee poll failed for " .. tostring(device.label) .. ": " .. tostring(err))
+    record_health(device, false)
+  end
+end
+
 local function send_command(device, command, data)
   device:set_field("last_command_at", os.time())
   local _, sent = exchange(device_ip(device), command, data, false)
@@ -411,10 +416,10 @@ end
 
 local function restore_after_effect(device)
   local was_on = device:get_field("last_switch")
-  local level = tonumber(device:get_field("last_level")) or 100
-  local hue = tonumber(device:get_field("last_color_hue"))
-  local sat = tonumber(device:get_field("last_color_saturation"))
-  local kelvin = tonumber(device:get_field("last_kelvin"))
+  local level = safe_number(device:get_field("last_level")) or 100
+  local hue = safe_number(device:get_field("last_color_hue"))
+  local sat = safe_number(device:get_field("last_color_saturation"))
+  local kelvin = safe_number(device:get_field("last_kelvin"))
   if hue and sat and sat > 0 then
     local r, g, b = hsv_to_rgb(hue, sat)
     send_command(device, "colorwc", { color = { r = r, g = g, b = b }, colorTemInKelvin = 0 })
@@ -486,7 +491,7 @@ local function command_level(_, device, command)
   local args = command.args or {}
   local target = clamp(tonumber(args.level or args[1]) or 1, 1, 100)
   local fade = clamp(tonumber(device.preferences and device.preferences.transitionSeconds) or 0, 0, 10)
-  local current = tonumber(device:get_field("last_level")) or target
+  local current = safe_number(device:get_field("last_level")) or target
   if fade > 0 and current ~= target then
     local steps = math.min(10, fade * 2)
     cosock.spawn(function()
@@ -641,7 +646,7 @@ local function command_scene(_, device, command)
 end
 
 local function command_refresh(_, device)
-  poll_status(device)
+  safe_poll_status(device)
 end
 
 local function persist_device_info(device, info)
@@ -732,25 +737,31 @@ local function discovery_handler(driver)
 end
 
 local function device_init(_driver, device)
-  device:try_update_metadata({ profile = "govee-rgbic-light-v4" })
-  local pending = pending_device_info[device.device_network_id]
-  if pending then
-    persist_device_info(device, pending)
-    pending_device_info[device.device_network_id] = nil
-  elseif not device:get_field("sku") then
-    device:set_field("sku", "Light", { persist = true })
-  end
-  emit_persisted_state(device)
-  set_connection_status(device, valid_ipv4(device_ip(device)) and "Basic LAN (1-Way)" or "Offline (Set IP in Settings)")
-  poll_status(device)
   device.thread:call_on_schedule(5, function()
-    poll_status(device)
+    safe_poll_status(device)
   end, "poll_timer")
+
+  local ok, err = pcall(function()
+    device:try_update_metadata({ profile = "govee-rgbic-light-v4" })
+    local pending = pending_device_info[device.device_network_id]
+    if pending then
+      persist_device_info(device, pending)
+      pending_device_info[device.device_network_id] = nil
+    elseif not device:get_field("sku") then
+      device:set_field("sku", "Light", { persist = true })
+    end
+    emit_persisted_state(device)
+    set_connection_status(device, valid_ipv4(device_ip(device)) and "Basic LAN (1-Way)" or "Offline (Set IP in Settings)")
+    safe_poll_status(device)
+  end)
+  if not ok then
+    print("Govee init failed for " .. tostring(device.label) .. ": " .. tostring(err))
+  end
 end
 
 local function device_info_changed(driver, device)
   create_extra_devices(driver)
-  poll_status(device)
+  safe_poll_status(device)
 end
 
 local govee_driver = Driver("govee-lan-lights", {

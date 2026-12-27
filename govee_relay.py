@@ -14,6 +14,7 @@ SCAN_PORT = 4001
 LISTEN_PORT = 4002
 CMD_PORT = 4003
 HTTP_PORT = 5056
+DEVICE_STALE_AFTER = 10.0
 SECRETS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "govee_secrets.json")
 GOVEE_API_BASE = "https://" + "openapi.api." + "govee" + ".com/router/api/v1"
 
@@ -261,7 +262,13 @@ class RelayHandler(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/api/"):
             with lock:
-                body_obj = {"devices": list(devices.values()), "api_configured": bool(scene_catalog)}
+                now = time.time()
+                device_snapshot = []
+                for entry in devices.values():
+                    item = dict(entry)
+                    item["online"] = (now - float(entry.get("last_seen", 0))) <= DEVICE_STALE_AFTER
+                    device_snapshot.append(item)
+                body_obj = {"devices": device_snapshot, "api_configured": bool(scene_catalog)}
             self._send_json(200, body_obj)
         else:
             self.send_response(404)

@@ -4,7 +4,7 @@ set -e
 echo "=== Govee LAN Bridge & UDP 4002 Relay Installer ==="
 INSTALL_DIR="${HOME}/govee-lan-bridge"
 CURRENT_USER="$(whoami)"
-RAW_BASE="https://githubusercontent.com"
+RAW_BASE="https://raw.githubusercontent.com/Wajo357/govee-lan-bridge/main"
 
 mkdir -p "${INSTALL_DIR}"
 
