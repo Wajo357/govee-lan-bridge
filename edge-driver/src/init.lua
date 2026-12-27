@@ -629,7 +629,7 @@ local function discovery_handler(driver)
   create_extra_devices(driver, existing_devices)
 end
 
-local function device_init(driver, device)
+local function device_init(_driver, device)
   device:try_update_metadata({ profile = "govee-rgbic-light-v3" })
   local pending = pending_device_info[device.device_network_id]
   if pending then
