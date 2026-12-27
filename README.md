@@ -72,3 +72,9 @@ Then open the **SmartThings app** → tap **`+`** → **Add device** → **Scan 
 ## Troubleshooting
 - **Light not discovered during Scan:** Confirm **LAN Control** is toggled **ON** in the Govee Home app for that specific device, and check `curl -s localhost:5056/api/scan` on your Pi to verify the light responds to UDP `4001`/`4002` multicast on your router.
 - **Changes made in the Govee app don't sync back to SmartThings:** Govee firmware sends `devStatus` replies exclusively to UDP port `4002` (which SmartThings' Edge sandbox blocks). Make sure `govee-relay.service` is running on your Pi (`sudo systemctl status govee-relay.service`) so **Connection Status** shows `Online (Pi Relay Sync)`.
+
+
+## Govee Scenes & Custom DIY Animations (Optional)
+1. Open **`http://raspberrypi.local:5056`** (or the exact `Relay: <IP>:5056` address shown on your light's **Connection Status** tile in SmartThings) in any phone or computer browser.
+2. *(Optional)* Paste your free Govee API key (from **Govee Home app -> Profile -> Settings -> Apply for API Key**) at the top of that page—it is saved locally on your Pi (`govee_secrets.json`) and never uploaded anywhere.
+3. Search all of your built-in Govee Scenes and custom DIY animations, click **Copy** next to any name, and paste it into SmartThings **Settings -> Custom Scene / DIY 1–5** to trigger it from the **Scene / Effect** dropdown or any SmartThings Routine.
